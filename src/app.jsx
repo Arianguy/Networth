@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { archived, calendar, daysUntilMaturity, INR, depositTerms, digits, minorUnits, money, parseDisplayDate, today, waivesInterest } from './deposits';
 import { api } from './api';
 import { DateField } from './date-field';
+import { StocksPage } from './stocks-page';
 import { BankBalanceEditor, NewBank, useDialog } from './bank-forms';
 import './style.css';
 
@@ -224,7 +225,8 @@ function App() {
   const [query, setQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const dashboard = page !== '/fixed-deposits';
+  const stocks = page === '/stocks';
+  const dashboard = !stocks && page !== '/fixed-deposits';
   const refreshVersion = useRef(0);
   async function refresh() {
     const version = ++refreshVersion.current;
@@ -244,7 +246,7 @@ function App() {
       if (version === refreshVersion.current) setLoading(false);
     }
   }
-  useEffect(() => { refresh(); }, [dashboard]);
+  useEffect(() => { if (!stocks) refresh(); }, [dashboard, stocks]);
   useEffect(() => {
     const pop = () => setPage(location.pathname);
     window.addEventListener('popstate', pop);
@@ -282,10 +284,12 @@ function App() {
       </div>
       <nav aria-label="Portfolio">
         <a href="/" aria-label="Dashboard" aria-current={dashboard ? 'page' : undefined} onClick={event => navigate(event, '/')}><span className="nav-icon nav-icon-dashboard" aria-hidden="true" /><span className="sidebar-label">Dashboard</span></a>
-        <a href="/fixed-deposits" aria-label="Fixed deposits" aria-current={!dashboard ? 'page' : undefined} onClick={event => navigate(event, '/fixed-deposits')}><span className="nav-icon nav-icon-deposits" aria-hidden="true" /><span className="sidebar-label">Fixed deposits</span></a>
+        <a href="/fixed-deposits" aria-label="Fixed deposits" aria-current={!stocks && !dashboard ? 'page' : undefined} onClick={event => navigate(event, '/fixed-deposits')}><span className="nav-icon nav-icon-deposits" aria-hidden="true" /><span className="sidebar-label">Fixed deposits</span></a>
+        <a href="/stocks" aria-label="Stocks" aria-current={stocks ? 'page' : undefined} onClick={event => navigate(event, '/stocks')}><span className="nav-icon nav-icon-stocks" aria-hidden="true" /><span className="sidebar-label">Stocks</span></a>
       </nav>
     </div></aside>
     <main className={dashboard ? 'dashboard-page' : 'fixed-deposits-page'}>
+      {stocks ? <StocksPage /> : <>
       <header className="page-head"><div><div className="eyebrow">Personal portfolio</div><h1>{dashboard ? 'Dashboard' : 'Fixed deposits'}</h1>{!dashboard && <p>Manage deposit terms, maturities, and closures.</p>}</div>
       {!dashboard && <div className="page-actions"><button className="primary" onClick={() => edit(empty)}>＋ Add New Deposit</button>
       <button className="quiet" onClick={() => { setBalanceNotice(''); setBalanceEditor(true); }}>Update Bank Balance</button></div>}</header>
@@ -308,6 +312,7 @@ function App() {
         setBalanceEditor(false);
         setBalanceNotice(count === 1 ? 'Bank balance saved.' : count + ' bank balances saved.');
       }} />}
+      </>}
     </main>
   </div>;
 }

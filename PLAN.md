@@ -21,3 +21,13 @@ Reference implementation is the Laravel `Banko` project. Inertia resolves `resou
 
 - Match the Banko Add Deposit fields and let users add a bank from that form. Seed the bank directory from existing deposit names.
 - Save dated balance snapshots by bank account. Support creating accounts and recording multiple balances in one atomic update. Show the latest saved balance for each account.
+
+## Stocks and future Taxation
+
+Banko's `EquityHoldingController.php` and `EquityHolding/Index.tsx` are the reference for chronological FIFO holdings, transaction history, brokerage and charges, bonus shares, splits, and realised gains or losses.
+
+- Record whole-share INR transactions for a security identified by a stable symbol or ISIN. Keep trade date, deterministic same-day sequence, exchange, broker, quantity, price, total charges, net amount and notes. Preserve the trade-email amounts independently of calculated gross; retain legacy brokerage and other charges for existing records. Use the same security key across exchanges when it represents the same security.
+- Replay trades by date and sequence for each security. Consume the oldest open acquisition lots within the broker account first. Keep prior unassigned trades together until explicitly reassigned. Buy lots include transaction costs, bonuses open new zero-cost lots, and splits adjust existing lot quantities without changing their cost or acquisition dates. Reject sales that exceed the available holding and edits that invalidate later trades.
+- Keep realised gains and losses reproducible from original transactions and matched lots. Each lot allocation records the buy and sale IDs, acquisition and sale dates, quantity, cost basis, sale proceeds and allocated charges in paise. Use these sale-date records as input to the future Taxation page, along with any additional tax-specific adjustments and classifications that page requires.
+- Keep portfolio P&L separate from tax calculations. The future Taxation page will group records by the Indian financial year ending 31 March and apply its own holding-period, deductible-cost and other rules after those requirements are defined. Keep past transaction changes reviewable before producing tax reports.
+- Refresh dated quotes on demand from Yahoo Finance. Keep manual quotes available. Show open holdings, realised sales including fully sold positions, and the trade register. Store Yahoo Finance dividend events and estimate entitlement from the share ledger on each ex-date. Future taxation work can reconcile these estimates to actual receipts, payment dates, withholding, and corporate actions.

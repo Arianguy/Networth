@@ -3,6 +3,10 @@ export async function api(path, method = 'GET', body) {
   if (response.redirected || response.status === 401) throw new Error('Your session has expired. Reload the page to sign in.');
   if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('The server returned an unexpected response.');
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'The request failed.');
+  if (!response.ok) {
+    const error = new Error(data.error || 'The request failed.');
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }

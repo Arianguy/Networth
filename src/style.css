@@ -171,3 +171,50 @@ dialog select{
   .dashboard-card dl>div{flex-wrap:wrap;column-gap:8px;row-gap:2px}
   .dashboard-card dd{overflow-wrap:anywhere}
 }
+
+.nav-icon-stocks{background:
+  linear-gradient(currentColor,currentColor) 2px 12px/4px 6px,
+  linear-gradient(currentColor,currentColor) 8px 8px/4px 10px,
+  linear-gradient(currentColor,currentColor) 14px 3px/4px 15px;
+  background-repeat:no-repeat}
+.stock-views{display:flex;flex-wrap:wrap;gap:6px}
+.stock-views [aria-pressed=true]{background:var(--green);color:white}
+.stock-display{container-type:inline-size}
+.stock-table th,.stock-table td{padding-inline:10px}
+.stock-cards{display:none}
+.stock-sale-lots{margin-top:12px}
+@container (max-width:1050px){
+  .stock-table{display:none}
+  .stock-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;padding:14px;border-top:1px solid var(--line);background:#f5f6f1}
+}
+
+.stock-picker{position:relative;display:grid;gap:4px;min-width:0}
+.stock-suggestions{position:absolute;z-index:1;top:100%;inset-inline:0;margin:3px 0 0;padding:4px;max-height:188px;overflow:auto;list-style:none;border:1px solid var(--line);border-radius:8px;background:#fff;box-shadow:0 6px 16px #102b2522}
+.stock-suggestions li{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;padding:7px 8px;border-radius:5px;cursor:pointer;font-size:.86rem}
+.stock-suggestions li:hover,.stock-suggestions [aria-selected=true]{background:#edf3ec}
+.stock-suggestions small{margin-left:auto;color:var(--muted)}
+
+.stock-card-heading,.stock-quote-notice{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.stock-card-heading{justify-content:space-between}
+.stock-sell-action,.stock-quote-notice .quiet{padding:6px 9px;font-size:.82rem}
+.stock-quote-notice{padding:8px 16px;border-top:1px solid var(--line);font-size:.88rem}
+
+.stock-summary-row{cursor:pointer}
+.stock-summary-row:hover{background:#f5f8f3}
+.stock-disclosure{display:inline-flex;gap:6px;align-items:center;padding:2px 0;border:0;background:transparent;color:var(--green);font-weight:750;text-align:left}
+.stock-summary-row .reference{max-width:150px;white-space:normal}
+.stock-detail-row>td{padding:0 10px 10px;background:#f3f7f1}
+.stock-lot-details{margin-top:8px;border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden}
+.stock-lot-details .stock-cards{border-top:0}
+
+.stock-lot-broker{display:inline-block;font-size:.76rem;line-height:1.25;white-space:normal;overflow-wrap:anywhere;max-width:11rem}
+.holding-period{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px}
+.holding-period .badge{font-size:.7rem;line-height:1.35;font-weight:700;padding:2px 5px}
+.holding-long{background:#e4f3db;color:#295632}
+.holding-short{background:#fff0ce;color:#744d13}
+
+.stock-dividend-dialog{width:min(600px,calc(100% - 24px))}
+.stock-dividend-note{font-size:.86rem;margin:6px 0}
+.stock-dividend-total{margin:10px 0;color:var(--green)}
+.stock-dividend-action{padding:5px 8px;font-size:.8rem}
+.stock-sale-actions{display:flex;flex-wrap:wrap;gap:6px}

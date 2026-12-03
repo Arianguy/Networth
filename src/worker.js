@@ -1,3 +1,7 @@
+import { dividendHistory } from './stock-dividends.js';
+import { QuoteRateLimitError, requestStockDividends, requestStockQuote } from './stock-quotes.js';
+import { searchNseDirectory } from './stock-directory.js';
+import { stockLedger, StockLedgerError, tradeTypes } from './stocks.js';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { INR, today, validDate, waivesInterest } from './deposits.js';
 
@@ -42,8 +46,207 @@ async function readJson(request) {
   }
 }
 
+const stockFields = ['security', 'trade_date', 'type', 'quantity', 'price', 'brokerage', 'charges', 'exchange', 'broker', 'notes', 'split_from', 'split_to', 'total_charges', 'net_amount', 'broker_account_id'];
+const cleanText = value => typeof value === 'string' ? value.trim() : '';
+const securityKey = value => cleanText(value).toUpperCase();
+const validSecurity = value => /^[A-Z0-9][A-Z0-9.&_-]{0,29}$/.test(value);
+const integerBetween = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
+
+async function stockDividendsApi(request, db, url) {
+  const security = securityKey(url.searchParams.get('security'));
+  if (!validSecurity(security)) return json({ error: 'Choose a valid stock symbol.' }, 400);
+  if (!['GET', 'POST'].includes(request.method)) return json({ error: 'Method not allowed.' }, 405);
+  if (request.method === 'POST' && request.headers.get('Origin') !== url.origin) return json({ error: 'Invalid request origin.' }, 403);
+  const { results: trades } = await db.prepare('SELECT * FROM stock_trades WHERE security = ? ORDER BY trade_date, id').bind(security).all();
+  if (!trades.length) return json({ error: 'No transactions were found for this stock.' }, 404);
+  if (request.method === 'POST') {
+    const from = trades[0].trade_date;
+    const through = today();
+    const exchange = [...trades].reverse().find(trade => ['BSE', 'NSE'].includes(trade.exchange))?.exchange ?? 'NSE';
+    let events;
+    try {
+      events = await requestStockDividends(security, exchange, from, through);
+    } catch (error) {
+      if (error instanceof QuoteRateLimitError) return json({ error: error.message }, 429);
+      throw error;
+    }
+    if (events === null) return json({ error: 'Yahoo Finance did not return dividend history. Saved history is still available.' }, 502);
+    await db.prepare(`INSERT INTO stock_dividend_events (security, ex_date, amount_micros)
+      SELECT ?, json_extract(value, '$.ex_date'), json_extract(value, '$.amount_micros') FROM json_each(?) WHERE 1
+      ON CONFLICT(security, ex_date) DO UPDATE SET amount_micros = excluded.amount_micros`).bind(security, JSON.stringify(events)).run();
+    await db.prepare(`INSERT INTO stock_dividend_sync (security, from_date, through_date) VALUES (?, ?, ?)
+      ON CONFLICT(security) DO UPDATE SET from_date = MIN(from_date, excluded.from_date),
+      through_date = MAX(through_date, excluded.through_date)`).bind(security, from, through).run();
+  }
+  const [{ results: events }, { results: [sync] }] = await Promise.all([
+    db.prepare('SELECT ex_date, amount_micros FROM stock_dividend_events WHERE security = ?').bind(security).all(),
+    db.prepare('SELECT from_date, through_date FROM stock_dividend_sync WHERE security = ?').bind(security).all(),
+  ]);
+  const history = dividendHistory(trades, events);
+  return json({ history, sync: sync ?? null });
+}
+
+async function stocksApi(request, db, pathname) {
+  if (pathname === '/api/stocks/broker-accounts') {
+    if (request.method === 'GET') {
+      const { results } = await db.prepare('SELECT * FROM stock_broker_accounts ORDER BY broker, account_reference').all();
+      return json(results);
+    }
+    if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
+    if (request.headers.get('Origin') !== new URL(request.url).origin) return json({ error: 'Invalid request origin.' }, 403);
+    const data = await readJson(request);
+    if (data instanceof Response) return data;
+    const broker = cleanText(data?.broker);
+    const account = cleanText(data?.account_reference);
+    if (!broker || broker.length > 100 || !account || account.length > 100) {
+      return json({ error: 'Enter a broker and account reference up to 100 characters each.' }, 400);
+    }
+    await db.prepare('INSERT INTO stock_broker_accounts (broker, account_reference) VALUES (?, ?) ON CONFLICT DO NOTHING').bind(broker, account).run();
+    const { results: [saved] } = await db.prepare('SELECT * FROM stock_broker_accounts WHERE broker = ? AND account_reference = ?').bind(broker, account).all();
+    return json(saved, 201);
+  }
+  const tradeMatch = /^\/api\/stocks\/trades(?:\/([1-9]\d*))?$/.exec(pathname);
+  const quote = pathname === '/api/stocks/quotes';
+  const refreshQuote = pathname === '/api/stocks/quotes/refresh';
+  const summary = pathname === '/api/stocks';
+  if (!tradeMatch && !quote && !refreshQuote && !summary) return json({ error: 'Not found.' }, 404);
+  if (summary && request.method === 'GET') {
+    const [ledger, quotes, events, sync] = await Promise.all([
+      db.prepare('SELECT * FROM stock_trades ORDER BY trade_date, id').all(),
+      db.prepare('SELECT * FROM stock_quotes').all(),
+      db.prepare('SELECT * FROM stock_dividend_events').all(),
+      db.prepare('SELECT * FROM stock_dividend_sync').all(),
+    ]);
+    const details = stockLedger(ledger.results, quotes.results);
+    const tradesByStock = Object.groupBy(ledger.results, row => row.security);
+    const eventsByStock = Object.groupBy(events.results, row => row.security);
+    const dividends = Object.fromEntries(sync.results.map(row => {
+      const history = dividendHistory(tradesByStock[row.security] ?? [], eventsByStock[row.security] ?? []);
+      return [row.security, history.reduce((total, event) => total + event.gross, 0)];
+    }));
+    return json({ ...details, dividends });
+  }
+  const id = tradeMatch?.[1] ? Number(tradeMatch[1]) : null;
+  const method = request.method;
+  if (!(refreshQuote && method === 'POST') && !(quote && method === 'PUT') && !(tradeMatch && (id ? ['PUT', 'DELETE'].includes(method) : method === 'POST'))) {
+    return json({ error: 'Method not allowed.' }, 405);
+  }
+  if (request.headers.get('Origin') !== new URL(request.url).origin) return json({ error: 'Invalid request origin.' }, 403);
+  const input = method === 'DELETE' ? {} : await readJson(request);
+  if (input instanceof Response) return input;
+  const security = securityKey(input?.security);
+  if (quote || refreshQuote) {
+    if (!validSecurity(security)) return json({ error: 'Enter a valid stock symbol.' }, 400);
+    let quoteData = input;
+    if (refreshQuote) {
+      const { results: [trade] } = await db.prepare(`SELECT exchange FROM stock_trades
+        WHERE security = ? ORDER BY exchange IN ('NSE', 'BSE') DESC, trade_date DESC, id DESC LIMIT 1`).bind(security).all();
+      if (!trade) return json({ error: 'No transactions were found for this stock.' }, 404);
+      const exchange = trade.exchange === 'BSE' ? 'BSE' : 'NSE';
+      try {
+        quoteData = await requestStockQuote(security, exchange);
+      } catch (error) {
+        if (error instanceof QuoteRateLimitError) return json({ error: error.message }, 429);
+        throw error;
+      }
+      if (!quoteData) {
+        return json({ error: 'Yahoo Finance did not return a quote for this stock.' }, 502);
+      }
+    }
+    if (!validDate(quoteData?.quote_date) || quoteData.quote_date > today() || !integerBetween(quoteData.price, 1, 1_000_000_000)) {
+      return json({ error: 'Enter a positive price and a quote date on or before today.' }, 400);
+    }
+    const saved = {
+      security, quote_date: quoteData.quote_date, price: quoteData.price,
+      previous_close: refreshQuote ? quoteData.previous_close : null,
+      week_52_low: refreshQuote ? quoteData.week_52_low : null,
+      week_52_high: refreshQuote ? quoteData.week_52_high : null,
+    };
+    const { meta } = await db.prepare(`INSERT INTO stock_quotes (security, quote_date, price, previous_close, week_52_low, week_52_high)
+      SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM stock_trades WHERE security = ?)
+      ON CONFLICT(security) DO UPDATE SET quote_date = excluded.quote_date, price = excluded.price,
+        previous_close = excluded.previous_close, week_52_low = excluded.week_52_low, week_52_high = excluded.week_52_high
+      WHERE stock_quotes.quote_date <= excluded.quote_date`)
+      .bind(security, saved.quote_date, saved.price, saved.previous_close, saved.week_52_low, saved.week_52_high, security).run();
+    return meta.changes ? json(saved) : json({ error: 'This stock has no trades or already has a newer quote.' }, 409);
+  }
+
+  let trade;
+  if (method !== 'DELETE') {
+    const { type, trade_date, quantity, price, total_charges, net_amount, split_from, split_to } = input ?? {};
+    if (!validSecurity(security) || !tradeTypes.includes(type) || !validDate(trade_date) || trade_date > today()) {
+      return json({ error: 'Enter a valid security, trade type, and date on or before today.' }, 400);
+    }
+    const cashTrade = type === 'buy' || type === 'sell';
+    if (type === 'split' ? !integerBetween(split_from, 1, 1000) || !integerBetween(split_to, 1, 1000) || split_from === split_to : !integerBetween(quantity, 1, 1_000_000)) {
+      return json({ error: 'Enter a positive whole-share quantity or a valid split ratio.' }, 400);
+    }
+    if (cashTrade && (!integerBetween(price, 1, 1_000_000_000) || !integerBetween(total_charges, 0, 1_000_000_000) ||
+      !integerBetween(price * quantity, 1, 1_000_000_000_000) || !integerBetween(net_amount, type === 'buy' ? 1 : 0, 1_001_000_000_000))) {
+      return json({ error: 'Enter a valid price, total charges, and net amount from your trade confirmation.' }, 400);
+    }
+    const accountId = input.broker_account_id ?? null;
+    let broker = cleanText(input.broker);
+    if (accountId !== null) {
+      if (!integerBetween(accountId, 1, Number.MAX_SAFE_INTEGER)) return json({ error: 'Choose a valid broker account.' }, 400);
+      const { results: [account] } = await db.prepare('SELECT broker FROM stock_broker_accounts WHERE id = ?').bind(accountId).all();
+      if (!account) return json({ error: 'Broker account not found.' }, 400);
+      broker = account.broker;
+    }
+    trade = {
+      broker_account_id: accountId,
+      security, trade_date, type, quantity: type === 'split' ? 0 : quantity,
+      price: cashTrade ? price : 0, brokerage: 0, charges: 0,
+      total_charges: cashTrade ? total_charges : 0, net_amount: cashTrade ? net_amount : 0,
+      exchange: cleanText(input.exchange).toUpperCase(), broker, notes: cleanText(input.notes),
+      split_from: type === 'split' ? split_from : 0, split_to: type === 'split' ? split_to : 0,
+    };
+    if (trade.exchange.length > 20 || trade.broker.length > 100 || trade.notes.length > 1000) {
+      return json({ error: 'Exchange, broker, or notes exceed the allowed length.' }, 400);
+    }
+  }
+
+  // Read the revision and its trades in one SQLite snapshot. A competing write
+  // invalidates this snapshot before the mutation can commit.
+  const { results } = await db.prepare(`SELECT r.revision, t.* FROM stock_ledger_revision r
+    LEFT JOIN stock_trades t ON 1 = 1 WHERE r.id = 1`).all();
+  const revision = results[0].revision;
+  const current = results.filter(row => row.id !== null);
+  if (id && !current.some(row => row.id === id)) return json({ error: 'Trade not found.' }, 404);
+  const candidate = current.filter(row => row.id !== id);
+  if (trade) candidate.push({ ...trade, id: id ?? current.reduce((max, row) => Math.max(max, row.id), 0) + 1 });
+  try {
+    stockLedger(candidate);
+  } catch (error) {
+    if (!(error instanceof StockLedgerError)) throw error;
+    return json({ error: error.message }, 400);
+  }
+  const values = trade ? stockFields.map(key => trade[key]) : [];
+  const guard = 'EXISTS (SELECT 1 FROM stock_ledger_revision WHERE id = 1 AND revision = ?)';
+  const conflict = () => json({ error: 'Stock transactions changed. Refresh and try again.' }, 409);
+  if (method === 'POST') {
+    const { results: [created] } = await db.prepare(`INSERT INTO stock_trades (${stockFields.join(', ')})
+      SELECT ${stockFields.map(() => '?').join(', ')} WHERE ${guard} RETURNING id`).bind(...values, revision).all();
+    return created ? json(created, 201) : conflict();
+  }
+  let statement;
+  if (method === 'PUT') {
+    statement = db.prepare(`UPDATE stock_trades SET ${stockFields.map(key => key + ' = ?').join(', ')} WHERE id = ? AND ${guard}`).bind(...values, id, revision);
+  } else {
+    statement = db.prepare(`DELETE FROM stock_trades WHERE id = ? AND ${guard}`).bind(id, revision);
+  }
+  const { meta } = await statement.run();
+  return meta.changes ? json({ id }) : conflict();
+}
+
 export async function portfolioApi(request, db) {
   const { pathname, origin, searchParams } = new URL(request.url);
+  if (pathname === '/api/stocks/directory') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
+    return json(await searchNseDirectory(searchParams.get('q') ?? ''));
+  }
+  if (pathname === '/api/stocks/dividends') return stockDividendsApi(request, db, new URL(request.url));
+  if (pathname === '/api/stocks' || pathname.startsWith('/api/stocks/')) return stocksApi(request, db, pathname);
   if (pathname.startsWith('/api/deposits')) return depositsApi(request, db);
   if (!['/api/banks', '/api/bank-accounts', '/api/bank-balances'].includes(pathname)) return json({ error: 'Not found.' }, 404);
   if (request.method === 'GET') {
@@ -174,7 +377,7 @@ export default {
         return json({ error: 'Could not complete the request.' }, 500);
       }
     }
-    const asset = pathname === '/fixed-deposits' ? new Request(new URL('/', request.url), request) : request;
+    const asset = ['/fixed-deposits', '/stocks'].includes(pathname) ? new Request(new URL('/', request.url), request) : request;
     const response = await env.ASSETS.fetch(asset);
     const headers = new Headers(response.headers);
     headers.set('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
