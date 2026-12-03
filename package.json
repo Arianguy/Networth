@@ -1,0 +1,27 @@
+{
+  "name": "ledger-portfolio",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite --host 127.0.0.1",
+    "test": "node --test"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "jose": "https://registry.npmjs.org/jose/-/jose-6.2.19.tgz",
+    "react": "https://registry.npmjs.org/react/-/react-19.3.1.tgz",
+    "react-dom": "https://registry.npmjs.org/react-dom/-/react-dom-19.3.1.tgz"
+  },
+  "overrides": {
+    "esbuild": "0.25.8",
+    "rollup": "4.69.3"
+  },
+  "devDependencies": {
+    "vite": "https://registry.npmjs.org/vite/-/vite-7.0.6.tgz"
+  },
+  "private": true
+}

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-worker/
+.cloudflare/
+.dev.vars*
+.env*
+.local/
