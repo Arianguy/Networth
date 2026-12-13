@@ -1,7 +1,7 @@
 import React, { useId, useRef, useState } from 'react';
 import { displayDate, parseDisplayDate } from './deposits';
 
-export function DateField({ label, name, defaultValue = '', onDateInput }) {
+export function DateField({ label, name, defaultValue = '', onDateInput, required = true }) {
   const id = useId();
   const text = useRef(null);
   const [iso, setIso] = useState(defaultValue);
@@ -10,7 +10,7 @@ export function DateField({ label, name, defaultValue = '', onDateInput }) {
     <label htmlFor={id}>{label}</label>
     <div className="date-field-control">
       <input id={id} ref={text} name={name} placeholder="dd/mm/yyyy" defaultValue={displayDate(defaultValue)}
-        autoComplete="off" maxLength={10} required onInput={event => {
+        autoComplete="off" maxLength={10} required={required} onInput={event => {
           const field = event.currentTarget;
           const date = parseDisplayDate(field.value);
           field.setCustomValidity(field.value && !date ? 'Enter a valid date as dd/mm/yyyy.' : '');

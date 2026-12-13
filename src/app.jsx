@@ -4,6 +4,7 @@ import { archived, calendar, daysUntilMaturity, INR, depositTerms, digits, minor
 import { api } from './api';
 import { DateField } from './date-field';
 import { StocksPage } from './stocks-page';
+import { MutualFundsPage } from './mutual-funds-page';
 import { BankBalanceEditor, NewBank, useDialog } from './bank-forms';
 import './style.css';
 
@@ -55,7 +56,7 @@ function DepositEditor({ editor, banks, addBank, close, save, remove, transition
         <label className="span">Notes<textarea name="notes" defaultValue={editor.notes} maxLength="1000" rows="2" /></label>
       </div>
       {confirm && <p role="alert">{
-        confirm === 'delete' ? 'Permanently delete this deposit?' :
+        confirm === 'delete' ? 'Remove this deposit? Its previous record will be kept in change history.' :
         confirm === 'mature' ? 'Mark this deposit as matured and move it to the archive?' :
         waivesInterest(editor.opened) ? 'Closing this deposit now will set its interest to zero.' :
         'Close this deposit and move it to the archive?'
@@ -92,15 +93,47 @@ const totalColumns = [
   ['interest', 'Total interest'],
 ];
 
-function DepositSummary({ rows, showArchived, nextMaturity }) {
+function DepositSearch({ query, setQuery }) {
+  const [open, setOpen] = useState(Boolean(query));
+  const trigger = useRef(null);
+  const input = useRef(null);
+  useEffect(() => { if (open) input.current.focus(); }, [open]);
+  function close() {
+    setQuery('');
+    setOpen(false);
+    trigger.current.focus();
+  }
+  return <div className="deposit-search" onKeyDown={event => {
+    if (event.key === 'Escape' && open) close();
+  }}>
+    <button className="quiet deposit-search-button" type="button" ref={trigger}
+      aria-label={open ? 'Close deposit search' : 'Search deposits'} aria-expanded={open}
+      onClick={() => { if (open) close(); else setOpen(true); }}>
+      <span className="deposit-search-icon" aria-hidden="true" />
+    </button>
+    <input ref={input} hidden={!open} type="search" aria-label="Search deposits" placeholder="Search bank"
+      value={query} onChange={event => setQuery(event.target.value)} />
+  </div>;
+}
+
+function DepositSummary({ rows, showArchived, nextMaturity, query, setQuery, setShowArchived }) {
   const currencies = Object.entries(Object.groupBy(rows, row => row.currency));
   const formatTotal = (totals, key, currency) => displayMoney(key !== 'principal' && totals.unavailable ? null : totals[key], currency);
   return <section className="panel deposit-summary" aria-labelledby="deposit-summary-title">
     <div className="panel-head">
       <h2 id="deposit-summary-title">{showArchived ? 'Archived deposit summary' : 'Active deposit summary'}</h2>
-      <div className="next-maturity">
-        <h3>Next maturity</h3>
-        {nextMaturity ? <p><strong>{calendar(nextMaturity.matures)}</strong> <span>{nextMaturity.institution}</span></p> : <p>No upcoming maturities</p>}
+      <div className="deposit-summary-controls">
+        <h2 id="deposit-register-title">Total FD : <span className="count">{rows.length}</span></h2>
+        <div className="next-maturity">
+          <h3>Next maturity</h3>
+          {nextMaturity ? <p><strong>{calendar(nextMaturity.matures)}</strong> <span>{nextMaturity.institution}</span></p> : <p>No upcoming maturities</p>}
+        </div>
+        <DepositSearch query={query} setQuery={setQuery} />
+        <label className="archive-switch">
+          <span className={!showArchived ? 'current-view' : undefined} aria-hidden="true">Active</span>
+          <input type="checkbox" role="switch" aria-label="Show archived deposits" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} />
+          <span className={showArchived ? 'current-view' : undefined} aria-hidden="true">Archived</span>
+        </label>
       </div>
     </div>
     {currencies.map(([currency, group]) => {
@@ -130,16 +163,17 @@ function DepositSummary({ rows, showArchived, nextMaturity }) {
 function DepositTable({ rows, edit, emptyMessage = 'No fixed deposits recorded yet.' }) {
   if (!rows.length) return <div className="empty">{emptyMessage}</div>;
   const date = today();
-  const columns = ['Principal', 'Maturity amount', 'Annual rate', 'Start date', 'Maturity date', 'Term', 'Interest', 'Days remaining'];
-  const entries = rows.map(row => {
+  const columns = ['Principal', 'Maturity amount', 'Annual rate', 'Start date', 'Maturity date', 'Term', 'Interest', 'Days Balance'];
+  const entries = [...rows].sort((a, b) => a.matures.localeCompare(b.matures)).map(row => {
     const terms = depositTerms(row);
+    const daysBalance = daysUntilMaturity(row.matures, date);
     return {
       row,
       values: [
         money(row.principal, row.currency), displayMoney(row.payout, row.currency), row.rate + '%',
         calendar(row.opened), calendar(row.matures), terms.days + ' days',
         displayMoney(terms.interest, row.currency),
-        daysUntilMaturity(row.matures, date),
+        <span className={daysBalance <= 10 ? 'badge ' + (daysBalance <= 0 ? 'days-balance-due' : 'matured') : 'stock-gain'}>{daysBalance}</span>,
       ],
     };
   });
@@ -157,15 +191,140 @@ function DepositTable({ rows, edit, emptyMessage = 'No fixed deposits recorded y
     </table></div>
     <div className="deposit-cards">
       {entries.map(({ row, values }) => <article key={row.id} className="deposit-card">
-        <div className="deposit-card-head"><div><h3>{row.institution}</h3>{account(row)}</div></div>
+        <div className="deposit-card-head"><div><h3>{row.institution}</h3>{account(row)}</div>{action(row)}</div>
         <dl>{columns.map((column, index) => <div key={column}><dt>{column}</dt><dd>{values[index]}</dd></div>)}</dl>
-        <div className="deposit-card-actions">{action(row)}</div>
       </article>)}
     </div>
   </div>;
 }
 
+const dashboardRupees = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
+
+function useDashboardInvestment(endpoint) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(false);
+  async function load() {
+    setError(false);
+    try {
+      setData(await api(endpoint));
+    } catch {
+      setError(true);
+    }
+  }
+  useEffect(() => { load(); }, [endpoint]);
+  return { data, error, load };
+}
+
+const dashboardMoney = amount => amount == null ? '—' : '₹' + dashboardRupees.format(amount / 100);
+const changeColor = amount => amount > 0 ? 'stock-gain' : amount < 0 ? 'stock-loss' : undefined;
+
+function DashboardInvestmentCard({ title, resource, className, metrics, empty }) {
+  const { data, error, load } = resource;
+  return <article className={'dashboard-card ' + className}>
+    <h2>{title}</h2>
+    {error ? <><p role="alert">Totals are unavailable.</p><button className="quiet" onClick={load}>Try again</button></> :
+      !data ? <p role="status">Loading totals…</p> : <>
+        <dl>{metrics(data).map(([label, amount, isProfitLoss]) => <div key={label}>
+          <dt>{label}</dt>
+          <dd className={isProfitLoss ? changeColor(amount) : undefined}>
+            {dashboardMoney(amount)}
+          </dd>
+        </div>)}</dl>
+        {data.issues?.length ? <p>Review folio history on the Mutual Funds page.</p> : empty && !data.holdings.length && <p>{empty}</p>}
+      </>}
+  </article>;
+}
+
+const totalOf = (rows, field) => rows.reduce((sum, row) => sum + row[field], 0);
+const valuedTotal = (rows, field) => rows.some(row => row[field] == null) ? null : totalOf(rows, field);
+
+const stockMetrics = ({ holdings, sales, dividends }) => [
+  ['Invested', totalOf(holdings, 'cost')],
+  ['Realised P/L', totalOf(sales, 'realised'), true],
+  ['Unrealised P/L', valuedTotal(holdings, 'unrealised'), true],
+  ['Dividends', Object.values(dividends).reduce((sum, amount) => sum + amount, 0)],
+];
+
+const mutualFundMetrics = ({ holdings, issues }) => [
+  ['Investment', issues.length ? null : totalOf(holdings, 'cost')],
+  ['Current Value', issues.length ? null : valuedTotal(holdings, 'value')],
+  ['P/L', issues.length ? null : valuedTotal(holdings, 'unrealised'), true],
+];
+
+function PortfolioAnalytics({ holdings, inr, stocks, funds }) {
+  const fundData = funds.data && !funds.data.issues.length ? funds.data : null;
+  const stockValue = stocks.data ? valuedTotal(stocks.data.holdings, 'value') : null;
+  const fundValue = fundData ? valuedTotal(fundData.holdings, 'value') : null;
+  const assets = [
+    { label: 'Fixed deposits', kind: 'deposits', value: inr.totals.principal },
+    { label: 'Bank balance', kind: 'cash', value: totalOf(inr.balances, 'balance') },
+    { label: 'Stocks', kind: 'stocks', value: stockValue },
+    { label: 'Mutual funds', kind: 'funds', value: fundValue },
+  ];
+  const complete = assets.every(asset => asset.value != null);
+  const total = complete ? totalOf(assets, 'value') : null;
+  const invested = stocks.data && fundData
+    ? inr.totals.principal + totalOf(stocks.data.holdings, 'cost') + totalOf(fundData.holdings, 'cost') : null;
+  const formats = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 1 });
+  const date = today();
+  const upcoming = holdings.filter(row => row.matures >= date).sort((a, b) => a.matures.localeCompare(b.matures));
+  const due = holdings.filter(row => row.matures < date).length;
+  const nextYear = upcoming.filter(row => daysUntilMaturity(row.matures, date) <= 365);
+  const projected = summarize(nextYear.filter(row => row.currency === INR));
+  const returns = [
+    { label: 'Stocks', data: stocks.data },
+    { label: 'Mutual funds', data: fundData },
+  ];
+  return <>
+    <div className="portfolio-overview">
+      <section className="portfolio-hero" aria-labelledby="portfolio-value-heading">
+        <h2 id="portfolio-value-heading">Tracked portfolio value <small aria-label="Indian rupees">₹</small></h2>
+        <strong className="portfolio-value">{dashboardMoney(total)}</strong>
+        <p>{complete ? 'Bank balances, deposit principal and saved market values.' : 'A saved price, NAV or ledger total is unavailable.'}</p>
+        <dl><div><dt>Invested capital</dt><dd>{dashboardMoney(invested)}</dd></div>
+          <div><dt>Maturing in 12 months</dt><dd>{dashboardMoney(projected.unavailable ? null : projected.payout)}</dd></div></dl>
+      </section>
+      <section className="dashboard-card portfolio-allocation">
+        <h2>Asset allocation <small aria-label="Indian rupees">₹</small></h2>
+        <ul>{assets.map(({ label, kind, value }) => <li key={kind}>
+          <div><span><i className={'allocation-dot allocation-' + kind} aria-hidden="true" />{label}</span><strong>{dashboardMoney(value)}</strong></div>
+          {total > 0 && <div className="allocation-share"><progress className={'allocation-' + kind}
+            aria-label={label + ' share of the tracked portfolio'} value={value} max={total} /><span>{formats.format(value / total)}</span></div>}
+        </li>)}</ul>
+      </section>
+    </div>
+    <div className="portfolio-analytics">
+      <section className="dashboard-card portfolio-returns">
+        <h2>Investment returns <small aria-label="Indian rupees">₹</small></h2>
+        {returns.map(({ label, data }) => {
+          const unrealised = data ? valuedTotal(data.holdings, 'unrealised') : null;
+          const cost = data ? totalOf(data.holdings, 'cost') : 0;
+          const realised = data ? totalOf(data.sales, 'realised') : null;
+          return <div className="portfolio-return-row" key={label}>
+            <h3>{label}</h3>
+            <dl>
+              <div><dt>Unrealised P/L</dt><dd className={changeColor(unrealised)}>{dashboardMoney(unrealised)}
+                {unrealised != null && cost > 0 && <small>{formats.format(unrealised / cost)}</small>}</dd></div>
+              <div><dt>Realised P/L</dt><dd className={changeColor(realised)}>{dashboardMoney(realised)}</dd></div>
+            </dl>
+          </div>;
+        })}
+      </section>
+      <section className="dashboard-card portfolio-maturities">
+        <h2>Upcoming deposit maturities</h2>
+        {due > 0 && <p role="status">{due} {due === 1 ? 'deposit is' : 'deposits are'} past maturity and still active.</p>}
+        {upcoming.length ? <ul>{upcoming.slice(0, 4).map(row => <li key={row.id}>
+          <div><strong>{row.institution}</strong><small>{calendar(row.matures)} · {daysUntilMaturity(row.matures, date)} days</small></div>
+          <strong>{row.currency === INR ? dashboardMoney(row.payout) : displayMoney(row.payout, row.currency)}</strong>
+        </li>)}</ul> : <p>No upcoming fixed deposit maturities.</p>}
+      </section>
+    </div>
+  </>;
+}
+
 function DashboardCards({ holdings, bankBalances }) {
+  const stocks = useDashboardInvestment('/api/stocks');
+  const funds = useDashboardInvestment('/api/mutual-funds');
   const deposits = Object.groupBy(holdings, row => row.currency);
   const cash = Object.groupBy(bankBalances, row => row.currency);
   const currencies = [...new Set([INR, ...Object.keys(deposits), ...Object.keys(cash)])].sort();
@@ -174,16 +333,14 @@ function DashboardCards({ holdings, bankBalances }) {
     const fixed = deposits[currency] ?? [];
     const balances = cash[currency] ?? [];
     const totals = summarize(fixed);
-    return { currency, fixed, balances, totals, principalNet: totals.principal + cashTotal(balances) };
+    return { currency, fixed, balances, totals };
   });
   const values = (label, group, value) => <div key={label}><dt>{label}</dt><dd>{displayMoney(value, group.currency)}</dd></div>;
-  return <section className="dashboard-cards" aria-label="Portfolio summary">
-    <article className="dashboard-card net-worth-card"><h2>Net Worth</h2>
-      {groups.map(group => <dl key={group.currency}>
-        {values('Principal net', group, group.principalNet)}
-        {values('Unrealised net', group, group.totals.unavailable ? null : group.totals.interest)}
-      </dl>)}
-    </article>
+  return <>
+    <PortfolioAnalytics holdings={holdings} inr={groups.find(group => group.currency === INR)} stocks={stocks} funds={funds} />
+    <section className="dashboard-breakdown" aria-labelledby="asset-details-heading">
+      <h2 id="asset-details-heading">Asset details</h2>
+      <div className="dashboard-cards">
     <article className="dashboard-card fixed-deposits-card"><h2>Fixed Deposits</h2>
       {groups.filter(group => group.fixed.length || group.currency === INR).map(group => <div key={group.currency}>
         <dl>
@@ -207,7 +364,12 @@ function DashboardCards({ holdings, bankBalances }) {
       </div>)}
       {!bankBalances.length && <p>No bank balances recorded.</p>}
     </article>
-  </section>;
+    <DashboardInvestmentCard title="Stocks" resource={stocks} className="dashboard-stocks-card" metrics={stockMetrics} />
+    <DashboardInvestmentCard title="Mutual Funds" resource={funds} className="dashboard-funds-card"
+      metrics={mutualFundMetrics} empty="No mutual fund holdings." />
+      </div>
+    </section>
+  </>;
 }
 
 function App() {
@@ -226,7 +388,9 @@ function App() {
   const [showArchived, setShowArchived] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const stocks = page === '/stocks';
-  const dashboard = !stocks && page !== '/fixed-deposits';
+  const mutualFunds = page === '/mutual-funds';
+  const investments = stocks || mutualFunds;
+  const dashboard = !investments && page !== '/fixed-deposits';
   const refreshVersion = useRef(0);
   async function refresh() {
     const version = ++refreshVersion.current;
@@ -246,7 +410,7 @@ function App() {
       if (version === refreshVersion.current) setLoading(false);
     }
   }
-  useEffect(() => { if (!stocks) refresh(); }, [dashboard, stocks]);
+  useEffect(() => { if (!investments) refresh(); }, [dashboard, investments]);
   useEffect(() => {
     const pop = () => setPage(location.pathname);
     window.addEventListener('popstate', pop);
@@ -266,7 +430,7 @@ function App() {
     setBusy(true);
     setEditError('');
     try {
-      await api(endpoint + (editor.id ? '/' + editor.id + (action ? '/' + action : '') : ''), method, data);
+      await api(endpoint + (editor.id ? '/' + editor.id + (action ? '/' + action : '') : ''), method, data, editor.record_version);
       setEditor(null);
       await refresh();
     } catch (err) { setEditError(err.message); } finally { setBusy(false); }
@@ -284,27 +448,21 @@ function App() {
       </div>
       <nav aria-label="Portfolio">
         <a href="/" aria-label="Dashboard" aria-current={dashboard ? 'page' : undefined} onClick={event => navigate(event, '/')}><span className="nav-icon nav-icon-dashboard" aria-hidden="true" /><span className="sidebar-label">Dashboard</span></a>
-        <a href="/fixed-deposits" aria-label="Fixed deposits" aria-current={!stocks && !dashboard ? 'page' : undefined} onClick={event => navigate(event, '/fixed-deposits')}><span className="nav-icon nav-icon-deposits" aria-hidden="true" /><span className="sidebar-label">Fixed deposits</span></a>
+        <a href="/fixed-deposits" aria-label="Fixed deposits" aria-current={!investments && !dashboard ? 'page' : undefined} onClick={event => navigate(event, '/fixed-deposits')}><span className="nav-icon nav-icon-deposits" aria-hidden="true" /><span className="sidebar-label">Fixed deposits</span></a>
         <a href="/stocks" aria-label="Stocks" aria-current={stocks ? 'page' : undefined} onClick={event => navigate(event, '/stocks')}><span className="nav-icon nav-icon-stocks" aria-hidden="true" /><span className="sidebar-label">Stocks</span></a>
+        <a href="/mutual-funds" aria-label="Mutual Funds" aria-current={mutualFunds ? 'page' : undefined} onClick={event => navigate(event, '/mutual-funds')}><span className="nav-icon nav-icon-funds" aria-hidden="true" /><span className="sidebar-label">Mutual Funds</span></a>
       </nav>
     </div></aside>
-    <main className={dashboard ? 'dashboard-page' : 'fixed-deposits-page'}>
-      {stocks ? <StocksPage /> : <>
+    <main className={dashboard ? 'dashboard-page' : mutualFunds ? 'fixed-deposits-page stocks-page mutual-funds-page' : stocks ? 'fixed-deposits-page stocks-page' : 'fixed-deposits-page'}>
+      {stocks ? <StocksPage /> : mutualFunds ? <MutualFundsPage /> : <>
       <header className="page-head"><div><div className="eyebrow">Personal portfolio</div><h1>{dashboard ? 'Dashboard' : 'Fixed deposits'}</h1>{!dashboard && <p>Manage deposit terms, maturities, and closures.</p>}</div>
       {!dashboard && <div className="page-actions"><button className="primary" onClick={() => edit(empty)}>＋ Add New Deposit</button>
       <button className="quiet" onClick={() => { setBalanceNotice(''); setBalanceEditor(true); }}>Update Bank Balance</button></div>}</header>
       {!dashboard && balanceNotice && <p className="notice" role="status">{balanceNotice}</p>}
       {loading ? <p className="panel empty" role="status">Loading portfolio…</p> : error ? <div className="panel empty"><p role="alert">{error}</p><button className="quiet" onClick={refresh}>Try again</button></div> : dashboard ? <DashboardCards holdings={holdings} bankBalances={bankBalances} /> : <>
-      <DepositSummary rows={visible} showArchived={showArchived} nextMaturity={upcoming[0]} />
-      <section className="panel">
-        <div className="panel-head"><h2>Deposit register <span className="count">{visible.length}</span></h2><div className="filters">
-          <input type="search" aria-label="Search deposits" placeholder="Search bank" value={query} onChange={event => setQuery(event.target.value)} />
-          <label className="archive-switch">
-            <span className={!showArchived ? 'current-view' : undefined} aria-hidden="true">Active</span>
-            <input type="checkbox" role="switch" aria-label="Show archived deposits" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} />
-            <span className={showArchived ? 'current-view' : undefined} aria-hidden="true">Archived</span>
-          </label>
-        </div></div>
+      <DepositSummary rows={visible} showArchived={showArchived} nextMaturity={upcoming[0]}
+        query={query} setQuery={setQuery} setShowArchived={setShowArchived} />
+      <section className="panel" aria-labelledby="deposit-register-title">
         <DepositTable rows={visible} edit={edit} emptyMessage={query.trim() ? 'No deposits match your search.' : showArchived ? 'No archived deposits.' : 'No active deposits.'} />
       </section></>}
       {editor && <DepositEditor editor={editor} banks={banks} addBank={addBank} close={() => setEditor(null)} save={data => mutate(editor.id ? 'PUT' : 'POST', data)} remove={() => mutate('DELETE')} transition={action => mutate('PUT', undefined, action)} error={editError} busy={busy} />}

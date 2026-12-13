@@ -1,6 +1,8 @@
 export const INR = 'INR';
 export const digits = currency => new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
-export const money = (minor, currency) => new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'code' }).format(minor / 10 ** digits(currency));
+export const money = (minor, currency) => new Intl.NumberFormat(currency === INR ? 'en-IN' : 'en', {
+  style: 'currency', currency, currencyDisplay: currency === INR ? 'symbol' : 'code',
+}).format(minor / 10 ** digits(currency));
 export const today = () => new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Dubai', year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date());
 export const archived = deposit => Boolean(deposit.matured || deposit.redeemed);
 export const status = (deposit, date = today()) => deposit.matured ? 'Matured' : deposit.redeemed ? 'Closed' : deposit.matures <= date ? 'Maturity due' : 'Active';
@@ -9,7 +11,7 @@ export const daysUntilMaturity = (maturity, date = today()) => Math.max(0, (Date
 export const waivesInterest = (opened, now = Date.now()) => Math.ceil((now - Date.parse(opened)) / day) < 365;
 
 export function depositTerms({ opened, matures, principal, payout, interest_waived }) {
-  const days = (Date.parse(matures) - Date.parse(opened)) / day + 1;
+  const days = (Date.parse(matures) - Date.parse(opened)) / day;
   if (interest_waived) return { days, interest: 0 };
   if (!Number.isSafeInteger(principal) || !Number.isSafeInteger(payout)) return { days, interest: null };
   return { days, interest: payout - principal };

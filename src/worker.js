@@ -1,3 +1,5 @@
+import { parseRecordVersion } from './record-version.js';
+import { mutualFundApi } from './mutual-fund-api.js';
 import { dividendHistory } from './stock-dividends.js';
 import { QuoteRateLimitError, requestStockDividends, requestStockQuote } from './stock-quotes.js';
 import { searchNseDirectory } from './stock-directory.js';
@@ -212,7 +214,13 @@ async function stocksApi(request, db, pathname) {
     LEFT JOIN stock_trades t ON 1 = 1 WHERE r.id = 1`).all();
   const revision = results[0].revision;
   const current = results.filter(row => row.id !== null);
-  if (id && !current.some(row => row.id === id)) return json({ error: 'Trade not found.' }, 404);
+  if (id) {
+    const existing = current.find(row => row.id === id);
+    if (!existing) return json({ error: 'Trade not found.' }, 404);
+    const version = parseRecordVersion(request);
+    if (!version) return json({ error: 'Reload this transaction before making changes.' }, 428);
+    if (existing.record_version !== version) return json({ error: 'This transaction changed. Reload and try again.' }, 412);
+  }
   const candidate = current.filter(row => row.id !== id);
   if (trade) candidate.push({ ...trade, id: id ?? current.reduce((max, row) => Math.max(max, row.id), 0) + 1 });
   try {
@@ -231,7 +239,7 @@ async function stocksApi(request, db, pathname) {
   }
   let statement;
   if (method === 'PUT') {
-    statement = db.prepare(`UPDATE stock_trades SET ${stockFields.map(key => key + ' = ?').join(', ')} WHERE id = ? AND ${guard}`).bind(...values, id, revision);
+    statement = db.prepare(`UPDATE stock_trades SET record_version = record_version + 1, ${stockFields.map(key => key + ' = ?').join(', ')} WHERE id = ? AND ${guard}`).bind(...values, id, revision);
   } else {
     statement = db.prepare(`DELETE FROM stock_trades WHERE id = ? AND ${guard}`).bind(id, revision);
   }
@@ -241,6 +249,7 @@ async function stocksApi(request, db, pathname) {
 
 export async function portfolioApi(request, db) {
   const { pathname, origin, searchParams } = new URL(request.url);
+  if (pathname === '/api/mutual-funds' || pathname.startsWith('/api/mutual-funds/')) return mutualFundApi(request, db, json, readJson);
   if (pathname === '/api/stocks/directory') {
     if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
     return json(await searchNseDirectory(searchParams.get('q') ?? ''));
@@ -333,21 +342,28 @@ export async function depositsApi(request, db) {
   }
   if (!((method === 'POST' && !id) || (id && method === 'PUT') || (id && !action && method === 'DELETE'))) return json({ error: 'Method not allowed.' }, 405);
   if (request.headers.get('Origin') !== origin) return json({ error: 'Invalid request origin.' }, 403);
-  if (action) {
-    const { results } = await db.prepare('SELECT opened, matures, matured, redeemed FROM deposits WHERE id = ?').bind(id).all();
-    const [deposit] = results;
+  const version = id ? parseRecordVersion(request) : null;
+  const staleDeposit = () => json({ error: 'This deposit changed. Reload and try again.' }, 412);
+  let deposit;
+  if (id) {
+    if (!version) return json({ error: 'Reload this deposit before making changes.' }, 428);
+    const { results } = await db.prepare('SELECT opened, matures, matured, redeemed, record_version FROM deposits WHERE id = ?').bind(id).all();
+    [deposit] = results;
     if (!deposit) return json({ error: 'Deposit not found.' }, 404);
+    if (deposit.record_version !== version) return staleDeposit();
+  }
+  if (action) {
     if (deposit.matured || deposit.redeemed) return json({ error: 'This deposit is already archived.' }, 409);
     if (action === 'mature' && deposit.matures > today()) return json({ error: 'The maturity date has not arrived.' }, 400);
     const update = action === 'mature'
-      ? db.prepare('UPDATE deposits SET matured = 1 WHERE id = ? AND matured = 0 AND redeemed = 0 AND matures = ?').bind(id, deposit.matures)
-      : db.prepare('UPDATE deposits SET redeemed = 1, interest_waived = ? WHERE id = ? AND matured = 0 AND redeemed = 0 AND opened = ?').bind(Number(waivesInterest(deposit.opened)), id, deposit.opened);
+      ? db.prepare('UPDATE deposits SET matured = 1, record_version = record_version + 1 WHERE id = ? AND record_version = ?').bind(id, version)
+      : db.prepare('UPDATE deposits SET redeemed = 1, interest_waived = ?, record_version = record_version + 1 WHERE id = ? AND record_version = ?').bind(Number(waivesInterest(deposit.opened)), id, version);
     const { meta } = await update.run();
-    return meta.changes ? json({ id }) : json({ error: 'The deposit changed. Reload and try again.' }, 409);
+    return meta.changes ? json({ id }) : staleDeposit();
   }
   if (method === 'DELETE') {
-    const { meta } = await db.prepare('DELETE FROM deposits WHERE id = ?').bind(id).run();
-    return meta.changes ? json({ id }) : json({ error: 'Deposit not found.' }, 404);
+    const { meta } = await db.prepare('DELETE FROM deposits WHERE id = ? AND record_version = ?').bind(id, version).run();
+    return meta.changes ? json({ id }) : staleDeposit();
   }
   const data = await readJson(request);
   if (data instanceof Response) return data;
@@ -357,8 +373,8 @@ export async function depositsApi(request, db) {
   data.account_reference = data.account_reference.trim();
   const values = fields.map(key => data[key]);
   if (id) {
-    const { meta } = await db.prepare(`UPDATE deposits SET ${fields.map(key => key + ' = ?').join(', ')} WHERE id = ?`).bind(...values, id).run();
-    return meta.changes ? json({ id }) : json({ error: 'Deposit not found.' }, 404);
+    const { meta } = await db.prepare(`UPDATE deposits SET record_version = record_version + 1, ${fields.map(key => key + ' = ?').join(', ')} WHERE id = ? AND record_version = ?`).bind(...values, id, version).run();
+    return meta.changes ? json({ id }) : staleDeposit();
   }
   const newId = crypto.randomUUID();
   await db.prepare(`INSERT INTO deposits (id, currency, ${fields.join(', ')}) VALUES (?, ?, ${fields.map(() => '?').join(', ')})`).bind(newId, INR, ...values).run();
@@ -377,7 +393,7 @@ export default {
         return json({ error: 'Could not complete the request.' }, 500);
       }
     }
-    const asset = ['/fixed-deposits', '/stocks'].includes(pathname) ? new Request(new URL('/', request.url), request) : request;
+    const asset = ['/fixed-deposits', '/stocks', '/mutual-funds'].includes(pathname) ? new Request(new URL('/', request.url), request) : request;
     const response = await env.ASSETS.fetch(asset);
     const headers = new Headers(response.headers);
     headers.set('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");

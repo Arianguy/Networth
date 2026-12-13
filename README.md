@@ -31,3 +31,20 @@ Use **Stocks** to record buys, sells, bonuses, and splits. Use one symbol or ISI
 
 
 Open **Dividend** on a holding or sale, then select **Sync Dividends** to save Yahoo Finance ex-date events. Networth estimates gross dividends using the shares held just before each ex-date, including positions since sold. The estimate uses the provider’s published per-share amount and does not record a cash receipt.
+
+## Recovering portfolio records
+
+Migration `0010_portfolio_integrity.sql` adds per-record versions and keeps full snapshots of fixed deposits, stock trades, and mutual fund transactions before every update or deletion. Snapshots are stored in the same SQLite or D1 transaction as the change. Bank balance updates already append dated snapshots.
+
+To investigate a change, use the local SQLite database or the private D1 database console. The history table contains the original account and transaction details, so keep exports private.
+
+```sql
+SELECT id, operation, changed_at, previous_record
+FROM portfolio_change_history
+WHERE entity = 'deposits' AND record_id = '<deposit ID>'
+ORDER BY id DESC;
+```
+
+Use the saved values to correct a live record in the app. For recovery that requires the original ID, archived deposit status, or exact same-day trade sequence, restore into a separate database first and compare the affected ledger. Reinsert or update only the intended record after validating its dependent transactions. Preserve its original ID and assign a version higher than the last saved version. Stock transactions restored outside the app must pass the stock FIFO replay check before promoting the recovered data. Keep encrypted backups separately from the live database so recovery is possible after database loss.
+
+Mutual fund acquisitions and redemptions match by scheme and folio. Trades with a blank folio match other trades with a blank folio. If an older redemption relied on units from a different folio, the Mutual Funds page flags the affected folio and withholds summary totals until the transaction history is corrected.

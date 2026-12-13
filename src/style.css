@@ -54,7 +54,8 @@ input,select,textarea{color:inherit;background:#fff;border:1px solid #bccbc2;bor
 .deposit-cards{display:none}
 @container (max-width:1080px){
   .deposit-table{display:none}
-  .deposit-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 300px),1fr));gap:12px;padding:14px;background:#f5f6f1;border-top:1px solid var(--line)}
+  .deposit-cards{display:grid}
+  :is(.deposit-cards,.stock-cards){grid-template-columns:minmax(0,1fr);gap:8px;padding:8px;background:#f5f6f1;border-top:1px solid var(--line)}
   .deposit-card{min-width:0;padding:16px;border:1px solid var(--line);border-radius:10px;background:#fff;overflow-wrap:anywhere}
   .deposit-card h3{margin:0;font-size:1rem}
   .deposit-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
@@ -62,8 +63,13 @@ input,select,textarea{color:inherit;background:#fff;border:1px solid #bccbc2;bor
   .deposit-card dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0 0;font-size:.9rem}
   .deposit-card dt{color:var(--muted);font-size:.8rem}
   .deposit-card dd{margin:0;font-weight:600}
-  .deposit-card-actions{display:flex;justify-content:flex-end;margin-top:12px}
   .deposit-total{background:#f0f4ec}
+  :is(.deposit-cards,.stock-cards)>.deposit-card{padding:10px}
+  :is(.deposit-cards,.stock-cards)>.deposit-card>dl{gap:6px 8px;margin-top:8px;font-size:.85rem;line-height:1.3}
+  :is(.deposit-cards,.stock-cards)>.deposit-card>.deposit-card-head .quiet{flex:none;padding:6px 9px;font-size:.8rem}
+}
+@container (min-width:500px) and (max-width:1080px){
+  :is(.deposit-cards,.stock-cards)>.deposit-card>dl{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(prefers-reduced-motion:reduce){.archive-switch input::after{transition:none}}
 
@@ -143,12 +149,16 @@ dialog select{
 .dashboard-page{container-type:inline-size}
 .dashboard-cards{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:14px}
 @container (min-width:800px){
-  .dashboard-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .dashboard-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (min-width:1100px){
+  .dashboard-cards{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 .dashboard-card{min-width:0;border:1px solid var(--line);border-radius:12px;padding:16px 18px;background:#fff}
-.net-worth-card{background:#e9f1fa;border-color:#d4e2f0}
 .fixed-deposits-card{background:#fbf2e4;border-color:#eaddc7}
 .bank-balance-card{background:#edf3ec}
+.dashboard-stocks-card{background:#f0edf7;border-color:#e2dbee}
+.dashboard-funds-card{background:#f7effa;border-color:#eadcf0}
 .dashboard-card h2{margin-bottom:10px}
 .dashboard-card dl{margin:0;font-size:.9rem}
 .dashboard-card dl>div{display:flex;justify-content:space-between;align-items:baseline;gap:9px;padding:3px 0}
@@ -157,6 +167,39 @@ dialog select{
 .dashboard-card dd span{display:block;color:var(--muted);font-weight:500;font-size:.77rem}
 .dashboard-card .dashboard-bank-list{border-top:1px solid var(--line);margin-top:8px;padding-top:6px;font-size:.83rem}
 .dashboard-card p{margin-top:8px;font-size:.83rem}
+
+.portfolio-overview,.portfolio-analytics{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-bottom:14px}
+.portfolio-hero{min-width:0;display:flex;flex-direction:column;justify-content:center;padding:clamp(20px,3vw,40px);border-radius:12px;background:linear-gradient(135deg,#102e27,#215447);color:#fff}
+.portfolio-hero h2{font-size:.95rem;color:#e5efe9}
+.portfolio-hero h2 small,.portfolio-allocation h2 small,.portfolio-returns h2 small{font-size:.72em;font-weight:650;margin-inline-start:5px}
+.portfolio-value{font:400 clamp(2.2rem,5vw,4rem)/1.15 Georgia,serif;letter-spacing:-.035em;margin-block:8px;overflow-wrap:anywhere}
+.portfolio-hero p,.portfolio-hero dt{color:#d6e8dd;font-size:.85rem}
+.portfolio-hero dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:22px 0 0;padding-top:15px;border-top:1px solid #ffffff42}
+.portfolio-hero dd{margin:3px 0 0;font-weight:650;overflow-wrap:anywhere}
+.portfolio-allocation ul,.portfolio-maturities ul{list-style:none;padding:0;margin:0}
+.portfolio-allocation li+li{margin-top:9px}
+.portfolio-allocation li>div,.portfolio-maturities li{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:.86rem}
+.allocation-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:8px;background:var(--allocation-color)}
+.allocation-deposits{--allocation-color:#936024}
+.allocation-cash{--allocation-color:#38735f}
+.allocation-stocks{--allocation-color:#42638d}
+.allocation-funds{--allocation-color:#805b94}
+.portfolio-allocation .allocation-share{align-items:center;font-size:.75rem;color:var(--muted)}
+.allocation-share span{min-width:4.5ch;text-align:right;font-variant-numeric:tabular-nums}
+.allocation-share progress{width:100%;height:7px;appearance:none;border:0;border-radius:20px;background:#edf0eb;color:var(--allocation-color)}
+.allocation-share progress::-webkit-progress-bar{background:#edf0eb;border-radius:20px}
+.allocation-share progress::-webkit-progress-value{background:var(--allocation-color);border-radius:20px}
+.allocation-share progress::-moz-progress-bar{background:var(--allocation-color);border-radius:20px}
+.portfolio-return-row,.portfolio-maturities li{padding:8px 0;border-top:1px solid var(--line)}
+.portfolio-return-row:last-child,.portfolio-maturities li:last-child{padding-bottom:0}
+.portfolio-return-row h3{margin:0 0 3px;font-size:.86rem}
+.portfolio-return-row small{margin-inline-start:8px;font-weight:500}
+.portfolio-maturities li small{display:block;color:var(--muted)}
+.dashboard-breakdown>h2{margin:20px 0 8px}
+@container (min-width:650px){
+  .portfolio-overview{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+  .portfolio-analytics{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 
 .nav-icon{display:inline-block;flex:0 0 20px;width:20px;height:20px;position:relative;color:inherit}
 .nav-icon-dashboard{background:
@@ -177,15 +220,23 @@ dialog select{
   linear-gradient(currentColor,currentColor) 8px 8px/4px 10px,
   linear-gradient(currentColor,currentColor) 14px 3px/4px 15px;
   background-repeat:no-repeat}
+.stocks-page{max-width:none;min-width:0;padding-inline:clamp(12px,1.5vw,24px)}
 .stock-views{display:flex;flex-wrap:wrap;gap:6px}
 .stock-views [aria-pressed=true]{background:var(--green);color:white}
 .stock-display{container-type:inline-size}
-.stock-table th,.stock-table td{padding-inline:10px}
+.stock-table table{white-space:normal}
+.stock-table th,.stock-table td{padding-inline:6px;overflow-wrap:normal}
+.stock-table .stock-amount,.stock-table .stock-dividend-action{white-space:nowrap}
+.stock-gain{color:#17643b}
+.stock-loss{color:#a02525}
+.days-balance-due{background:#fce3e3;color:#a02525}
+.stock-summary-row>th,.stock-summary-row>th .stock-disclosure{white-space:nowrap}
+.stock-summary-row .stock-sector{display:inline-block;max-inline-size:12ch;overflow-wrap:normal}
 .stock-cards{display:none}
 .stock-sale-lots{margin-top:12px}
 @container (max-width:1050px){
   .stock-table{display:none}
-  .stock-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;padding:14px;border-top:1px solid var(--line);background:#f5f6f1}
+  .stock-cards{display:grid}
 }
 
 .stock-picker{position:relative;display:grid;gap:4px;min-width:0}
@@ -202,7 +253,6 @@ dialog select{
 .stock-summary-row{cursor:pointer}
 .stock-summary-row:hover{background:#f5f8f3}
 .stock-disclosure{display:inline-flex;gap:6px;align-items:center;padding:2px 0;border:0;background:transparent;color:var(--green);font-weight:750;text-align:left}
-.stock-summary-row .reference{max-width:150px;white-space:normal}
 .stock-detail-row>td{padding:0 10px 10px;background:#f3f7f1}
 .stock-lot-details{margin-top:8px;border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden}
 .stock-lot-details .stock-cards{border-top:0}
@@ -218,3 +268,47 @@ dialog select{
 .stock-dividend-total{margin:10px 0;color:var(--green)}
 .stock-dividend-action{padding:5px 8px;font-size:.8rem}
 .stock-sale-actions{display:flex;flex-wrap:wrap;gap:6px}
+
+.deposit-summary-controls,.deposit-search{display:flex;align-items:center;gap:8px}
+.deposit-summary-controls{flex-wrap:wrap;max-width:100%;margin-inline-start:auto}
+.deposit-summary-controls h2{white-space:nowrap;font-size:.88rem}
+.deposit-search{max-width:100%;gap:5px}
+.deposit-search input{width:9rem;min-width:0;font-size:.86rem}
+.deposit-search-button{display:grid;place-items:center;width:34px;height:34px;padding:0;flex:none}
+.deposit-search-icon{width:13px;height:13px;border:1.8px solid currentColor;border-radius:50%;position:relative;transform:translate(-1px,-1px)}
+.deposit-search-icon::after{content:'';position:absolute;width:6px;height:2px;background:currentColor;border-radius:2px;transform:rotate(45deg);top:9px;left:8px}
+@container (max-width:600px){.deposit-summary-controls{margin-inline-start:0}}
+
+.nav-icon-funds{border:2px solid currentColor;border-radius:50%;background:conic-gradient(currentColor 0 25%,transparent 25%)}
+.fund-overview{margin-bottom:16px}
+.fund-overview dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px 16px}
+.fund-overview dl>div{display:block}
+.fund-overview dd{text-align:left}
+.fund-search,.fund-selection{display:grid;gap:5px;margin:8px 0 12px}
+.fund-selection{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.fund-results{max-height:160px;overflow:auto;list-style:none;margin:0 0 12px;padding:0}
+.fund-results button{width:100%;text-align:left;margin-bottom:3px}
+.fund-allocations{list-style:none;padding:0}
+.fund-allocations li{border-top:1px solid var(--line);padding:8px 0}
+.fund-allocations dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0}
+.fund-allocations dd{margin:0;overflow-wrap:anywhere}
+.mutual-funds-page .stock-summary-row>th,
+.mutual-funds-page .stock-summary-row>th .stock-disclosure{white-space:normal}
+.mutual-funds-page .stock-summary-row>th{width:26%;overflow-wrap:anywhere}
+
+@media(max-width:900px){
+  .layout{grid-template-columns:minmax(0,1fr)}
+  .sidebar nav{min-width:0;max-width:100%;flex-wrap:wrap}
+  .sidebar nav a{min-width:0;gap:6px}
+  .sidebar nav .sidebar-label{white-space:normal}
+}
+
+@media(max-width:575px){
+  .page-head>*,.panel-head>*{min-width:0;max-width:100%}
+  .form-grid{grid-template-columns:minmax(0,1fr)}
+  dialog{padding:14px;overflow-wrap:anywhere}
+  dialog fieldset{min-inline-size:0}
+  dialog .table-scroll table{table-layout:fixed;white-space:normal}
+  dialog .table-scroll :is(th,td){padding:7px 3px;overflow-wrap:anywhere}
+  .portfolio-allocation li>div:first-child,.portfolio-maturities li{flex-wrap:wrap;overflow-wrap:anywhere}
+}

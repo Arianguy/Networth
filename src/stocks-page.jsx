@@ -2,12 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { api } from './api';
 import { useDialog } from './bank-forms';
 import { DateField } from './date-field';
-import { calendar, INR, minorUnits, money, parseDisplayDate, today } from './deposits';
+import { calendar, INR, minorUnits, parseDisplayDate, today } from './deposits';
 import catalog from './stock-catalog.json';
 import { matchStockDirectory } from './stock-directory';
 import { tradeCharges, tradeEmailAmount, tradeNet, tradeTypes } from './stocks';
 
-const currency = value => value == null ? '—' : money(value, INR);
+const stockAmount = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const currency = value => value == null ? '—' : <span className="stock-amount">{stockAmount.format(value / 100)}</span>;
+const stockChange = (amount, display = currency(amount)) =>
+  <span className={amount > 0 ? 'stock-gain' : amount < 0 ? 'stock-loss' : undefined}>{display}</span>;
 const inputAmount = value => value == null ? '' : (value / 100).toFixed(2);
 
 function StockPicker({ trade, securities, selected }) {
@@ -139,7 +142,7 @@ function StockEditor({ editor, securities, accounts, addAccount, close, saved })
     setBusy(true);
     setError('');
     try {
-      await api(quote ? '/api/stocks/quotes' : '/api/stocks/trades' + (trade ? '/' + trade.id : ''), method, body);
+      await api(quote ? '/api/stocks/quotes' : '/api/stocks/trades' + (trade ? '/' + trade.id : ''), method, body, trade?.record_version);
       saved();
     } catch (err) {
       setError(err.message);
@@ -179,7 +182,7 @@ function StockEditor({ editor, securities, accounts, addAccount, close, saved })
       </div>
       {!quote && type === 'sell' && <p className="stock-dividend-note">Sells use the oldest available shares in the selected broker account first (FIFO).</p>}
       {error && <p className="error" role="alert">{error}</p>}
-      {confirmDelete && <p role="alert">Delete this transaction? Holdings and realised gains will be recalculated.</p>}
+      {confirmDelete && <p role="alert">Remove this transaction? Its previous record will be kept in change history.</p>}
       <div className="dialog-actions">
         {trade && <button className="danger" type="button" disabled={busy} onClick={() => confirmDelete ? mutate('DELETE') : setConfirmDelete(true)}>{confirmDelete ? 'Confirm deletion' : 'Delete transaction'}</button>}
         <button className="quiet" type="button" onClick={close} disabled={busy}>Cancel</button>
@@ -195,7 +198,7 @@ function StockEditor({ editor, securities, accounts, addAccount, close, saved })
   </>;
 }
 
-function StockList({ columns, rows, render, empty, actionsAtTop = false, toggle }) {
+export function StockList({ columns, rows, render, empty, toggle }) {
   if (!rows.length) return <p className="empty">{empty}</p>;
   return <div className="stock-display">
     <div className="table-scroll stock-table"><table>
@@ -204,7 +207,7 @@ function StockList({ columns, rows, render, empty, actionsAtTop = false, toggle 
         const { key, name, values, action, details, expanded } = render(row);
         return <React.Fragment key={key}>
           <tr className={toggle ? 'stock-summary-row' : undefined} onClick={toggle ? event => {
-            if (!event.target.closest('button, a')) toggle(row.security);
+            if (!event.target.closest('button, a')) toggle(row);
           } : undefined}>
             <th scope="row">{name}</th>{values.map((value, index) => <td key={columns[index + 1]}>{value}</td>)}<td>{action}</td>
           </tr>
@@ -214,14 +217,14 @@ function StockList({ columns, rows, render, empty, actionsAtTop = false, toggle 
     </table></div>
     <div className="stock-cards">{rows.map(row => {
       const { key, name, values, action, details, expanded } = render(row);
-      return <article className="deposit-card" key={key}><div className="stock-card-heading"><h3>{name}</h3>{actionsAtTop && action}</div><dl>
+      return <article className="deposit-card" key={key}><div className="deposit-card-head"><h3>{name}</h3>{action}</div><dl>
         {values.map((value, index) => <div key={columns[index + 1]}><dt>{columns[index + 1]}</dt><dd>{value}</dd></div>)}
-      </dl>{!actionsAtTop && <div className="deposit-card-actions">{action}</div>}{expanded && details}</article>;
+      </dl>{expanded && details}</article>;
     })}</div>
   </div>;
 }
 
-const holdingsColumns = ['Stock', 'Quantity', 'Avg Price', 'Current Price', 'Investment', 'Current Value', 'P&L', 'P&L %', 'Weight %', '52W Range', 'Sector', 'Dividend', 'Day Change'];
+const holdingsColumns = ['Stock', 'Qty', 'Avg Price', 'Current Price', 'Investment', 'Current Value', 'P&L', 'P&L %', 'Weight %', '52W Range', 'Sector', 'Dividend', 'Day Change'];
 const lotColumns = ['Trans type', 'Qty', 'Buy Price', 'Date', 'Investment', 'Current Value', 'P&L', 'Days Held', 'Broker/Exchange'];
 const percentage = (amount, base) => amount == null || !base ? '—' : (amount / base * 100).toFixed(2) + '%';
 
@@ -238,7 +241,7 @@ function HoldingLots({ holding, trades, accounts, edit }) {
       return {
         key: trade.id, name: trade.type === 'bonus' ? 'Bonus' : 'Buy',
         values: [lot.quantity, currency(trade.price), calendar(trade.trade_date), currency(lot.cost), currency(value),
-          <>{currency(pnl)}{pnl !== null && <small className="reference">{percentage(pnl, lot.cost)}</small>}</>,
+          <>{stockChange(pnl)}{pnl !== null && <small className="reference">{stockChange(pnl, percentage(pnl, lot.cost))}</small>}</>,
           <span className="holding-period">{days} days <span className={'badge ' + (days > 365 ? 'holding-long' : 'holding-short')}>{days > 365 ? 'LTCG' : 'STCG'}</span></span>,
           <span className="stock-lot-broker">{[broker, trade.exchange].filter(Boolean).join(' / ') || '—'}</span>],
         action: edit(trade),
@@ -297,7 +300,7 @@ function DividendDetails({ stock, close, updated }) {
         <thead><tr><th>Ex-date</th><th>Per share</th><th>Eligible shares</th><th>Estimated gross</th></tr></thead>
         <tbody>{history.map(row => <tr key={row.ex_date}>
           <th scope="row">{calendar(row.ex_date)}</th>
-          <td>INR {new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(row.amount_micros / 1_000_000)}</td>
+          <td>{new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(row.amount_micros / 1_000_000)}</td>
           <td>{row.shares}</td><td>{currency(row.gross)}</td>
         </tr>)}</tbody>
       </table></div>
@@ -315,7 +318,7 @@ function SaleLots({ sale, close }) {
     <h2 id="sale-lots-title">{sale.security} · Sale on {calendar(sale.trade_date)}</h2>
     <div className="table-scroll stock-sale-lots"><table>
       <thead><tr><th>Acquired</th><th>Shares</th><th>Cost basis</th><th>Net proceeds</th><th>Realised P&amp;L</th></tr></thead>
-      <tbody>{sale.allocations.map(lot => <tr key={lot.acquisition_id}><th scope="row">{calendar(lot.acquisition_date)}</th><td>{lot.quantity}</td><td>{currency(lot.cost)}</td><td>{currency(lot.proceeds)}</td><td>{currency(lot.realised)}</td></tr>)}</tbody>
+      <tbody>{sale.allocations.map(lot => <tr key={lot.acquisition_id}><th scope="row">{calendar(lot.acquisition_date)}</th><td>{lot.quantity}</td><td>{currency(lot.cost)}</td><td>{currency(lot.proceeds)}</td><td>{stockChange(lot.realised)}</td></tr>)}</tbody>
     </table></div>
     <div className="dialog-actions"><button className="quiet" onClick={close}>Close</button></div>
   </dialog>;
@@ -411,7 +414,7 @@ export function StocksPage() {
         <p role={priceNotice.failed.length ? 'alert' : 'status'}>{priceNotice.message}</p>
         {priceNotice.failed.map(row => <button key={row.security} className="quiet" onClick={() => setEditor({ quote: row })}>Enter {row.security} price manually</button>)}
       </div>}
-      {view === 'Holdings' && <StockList actionsAtTop toggle={toggleHolding} columns={holdingsColumns}
+      {view === 'Holdings' && <StockList toggle={row => toggleHolding(row.security)} columns={holdingsColumns}
         rows={filter(holdings)} empty="No open holdings match this view."
         render={row => {
           const isExpanded = expanded.has(row.security);
@@ -428,14 +431,14 @@ export function StocksPage() {
               {info && <small className="reference">{info.name} · {info.exchange}</small>}</>,
             values: [row.quantity, currency(row.averageBuyPrice),
               row.quote ? <>{currency(row.quote.price)}<small className="reference">{calendar(row.quote.quote_date)}</small></> : '—',
-              currency(row.cost), currency(row.value), currency(row.unrealised), percentage(row.unrealised, row.cost),
+              currency(row.cost), currency(row.value), stockChange(row.unrealised), stockChange(row.unrealised, percentage(row.unrealised, row.cost)),
               percentage(row.value, portfolioValue),
               quote?.week_52_low && quote?.week_52_high ? <><span>{currency(quote.week_52_low)}</span><small className="reference">to {currency(quote.week_52_high)}</small></> : '—',
-              info?.sector ?? '—',
+              <span className="stock-sector">{info?.sector ?? '—'}</span>,
               <button className="quiet stock-dividend-action" aria-label={row.security + ' dividend details'} onClick={() => setDividendStock({ security: row.security })}>
                 {data.dividends?.[row.security] == null ? 'View / sync' : currency(data.dividends[row.security])}
               </button>,
-              dayChange === null ? '—' : <>{currency(dayChange)}<small className="reference">{percentage(dayChange, quote.previous_close)}</small></>],
+              dayChange === null ? '—' : <>{stockChange(dayChange)}<small className="reference">{stockChange(dayChange, percentage(dayChange, quote.previous_close))}</small></>],
             expanded: isExpanded,
             details: isExpanded && <HoldingLots holding={row} trades={data.trades} accounts={accounts} edit={edit} />,
             action: <button className="quiet stock-sell-action" onClick={() => setEditor({ newSale: row.security, saleAccount })}>Sell</button>,
@@ -443,7 +446,7 @@ export function StocksPage() {
         }} />}
       {view === 'Sold History' && <StockList columns={['Stock', 'Sale date', 'Shares sold', 'Net proceeds', 'FIFO cost', 'Realised P&L']}
         rows={filter(data.sales)} empty="No sales match this view."
-        render={row => ({ key: row.id, name: row.security, values: [calendar(row.trade_date), row.quantity, currency(row.proceeds), currency(row.cost), currency(row.realised)],
+        render={row => ({ key: row.id, name: row.security, values: [calendar(row.trade_date), row.quantity, currency(row.proceeds), currency(row.cost), stockChange(row.realised)],
           action: <div className="stock-sale-actions">
             <button className="quiet" onClick={() => setSale(row)}>Matched lots</button>
             <button className="quiet" onClick={() => setDividendStock({ security: row.security, until: row.trade_date })}>Dividends</button>

@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { daysUntilMaturity, depositTerms, displayDate, minorUnits, parseDisplayDate, status, waivesInterest } from '../src/deposits.js';
 import worker, { depositsApi, portfolioApi } from '../src/worker.js';
+
+function migrate(sqlite, from = 1, through = Infinity) {
+  const directory = new URL('../migrations/', import.meta.url);
+  for (const file of readdirSync(directory).filter(name => /^\d+_.*\.sql$/.test(name)).sort()) {
+    const number = Number(file.split('_')[0]);
+    if (number >= from && number <= through) sqlite.exec(readFileSync(new URL(file, directory), 'utf8'));
+  }
+}
 
 function databaseAdapter(sqlite) {
   return {
@@ -28,10 +36,12 @@ test('deposit lifecycle with the D1 schema and validated writes', async () => {
     assert.equal(status(legacy), 'Closed');
     assert.equal(depositTerms(legacy).interest, null);
     sqlite.prepare("DELETE FROM deposits WHERE id = 'legacy'").run();
+    migrate(sqlite, 3);
     const db = databaseAdapter(sqlite);
     const host = 'https://portfolio.example';
-    function call(method = 'GET', suffix = '', data, origin = host) {
+    function call(method = 'GET', suffix = '', data, origin = host, version) {
       const headers = { Origin: origin, 'Content-Type': 'application/json' };
+      if (version != null) headers['If-Match'] = '"' + version + '"';
       return depositsApi(new Request(host + '/api/deposits' + suffix, { method, headers, body: data && JSON.stringify(data) }), db);
     }
     const record = {
@@ -45,25 +55,31 @@ test('deposit lifecycle with the D1 schema and validated writes', async () => {
     const created = await call('POST', '', record);
     assert.equal(created.status, 201);
     const { id } = await created.json();
-    assert.deepEqual(await (await call()).json(), [{ id, ...record, currency: 'INR', redeemed: 0, matured: 0, interest_waived: 0 }]);
-    assert.equal((await call('PUT', '/' + id + '/mature')).status, 400);
-    assert.equal((await call('PUT', '/' + id + '/close')).status, 200);
+    assert.deepEqual(await (await call()).json(), [{ id, ...record, currency: 'INR', redeemed: 0, matured: 0, interest_waived: 0, record_version: 1 }]);
+    assert.equal((await call('DELETE', '/' + id)).status, 428);
+    assert.equal((await call('PUT', '/' + id + '/mature', undefined, host, 1)).status, 400);
+    assert.equal((await call('PUT', '/' + id + '/close', undefined, host, 1)).status, 200);
     const [closed] = await (await call()).json();
     assert.equal(status(closed), 'Closed');
     assert.equal(depositTerms(closed).interest, 0);
-    assert.equal((await call('PUT', '/' + id + '/close')).status, 409);
+    assert.equal((await call('PUT', '/' + id + '/close', undefined, host, 2)).status, 409);
     const maturedResponse = await call('POST', '', { ...record, institution: 'SBI', opened: '2024-01-01', matures: '2025-01-01' });
     const { id: maturedId } = await maturedResponse.json();
-    assert.equal((await call('PUT', '/' + maturedId + '/mature')).status, 200);
+    assert.equal((await call('PUT', '/' + maturedId + '/mature', undefined, host, 1)).status, 200);
     const [matured] = await (await call()).json();
     assert.equal(status(matured), 'Matured');
     assert.equal(matured.institution, 'SBI');
-    assert.equal((await call('PUT', '/' + maturedId, { ...matured, institution: 'ICICI' })).status, 200);
+    assert.equal((await call('PUT', '/' + maturedId, { ...matured, institution: 'ICICI' }, host, 2)).status, 200);
     assert.equal((await (await call()).json()).find(row => row.id === maturedId).institution, 'ICICI');
-    assert.deepEqual(depositTerms(matured), { days: 367, interest: 5003 });
-    assert.equal((await call('DELETE', '/' + maturedId)).status, 200);
-    assert.equal((await call('DELETE', '/' + id)).status, 200);
-    assert.equal((await call('DELETE', '/' + id)).status, 404);
+    assert.deepEqual(depositTerms(matured), { days: 366, interest: 5003 });
+    assert.equal((await call('DELETE', '/' + maturedId, undefined, host, 2)).status, 412);
+    assert.equal((await call('DELETE', '/' + maturedId, undefined, host, 3)).status, 200);
+    const history = sqlite.prepare('SELECT operation, previous_record FROM portfolio_change_history WHERE record_id = ? ORDER BY id').all(maturedId);
+    assert.deepEqual(history.map(row => [row.operation, JSON.parse(row.previous_record).institution]), [
+      ['update', 'SBI'], ['update', 'SBI'], ['delete', 'ICICI'],
+    ]);
+    assert.equal((await call('DELETE', '/' + id, undefined, host, 2)).status, 200);
+    assert.equal((await call('DELETE', '/' + id, undefined, host, 2)).status, 404);
     assert.deepEqual(await (await call()).json(), []);
   } finally {
     sqlite.close();
@@ -125,10 +141,10 @@ test('banks, accounts, and dated balances persist with all-or-nothing batch upda
   }
 });
 
-test('deposit term includes both the start and maturity dates', () => {
+test('deposit term counts elapsed calendar days', () => {
   assert.deepEqual(depositTerms({
     opened: '2026-10-01', matures: '2027-09-30', principal: 10_000_000, payout: 10_750_000, currency: 'INR',
-  }), { days: 365, interest: 750_000 });
+  }), { days: 364, interest: 750_000 });
 });
 
 test('days remaining counts calendar days and stops at zero on maturity', () => {
@@ -150,15 +166,11 @@ test('modal dates use day-first display and preserve ISO storage', () => {
 test('stock API preserves FIFO sale allocations and rejects invalid historical changes', async () => {
   const sqlite = new DatabaseSync(':memory:');
   try {
-    sqlite.exec(readFileSync(new URL('../migrations/0004_stock_ledger.sql', import.meta.url), 'utf8'));
-    sqlite.exec(readFileSync(new URL('../migrations/0005_stock_trade_confirmations.sql', import.meta.url), 'utf8'));
-    sqlite.exec(readFileSync(new URL('../migrations/0006_stock_broker_accounts.sql', import.meta.url), 'utf8'));
-    sqlite.exec(readFileSync(new URL('../migrations/0007_stock_quote_details.sql', import.meta.url), 'utf8'));
-    sqlite.exec(readFileSync(new URL('../migrations/0008_stock_dividends.sql', import.meta.url), 'utf8'));
+    migrate(sqlite);
     const db = databaseAdapter(sqlite);
     const base = 'https://portfolio.example';
-    const send = (path = '', method = 'GET', body) => portfolioApi(new Request(base + '/api/stocks' + path, {
-      method, headers: { Origin: base, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+    const send = (path = '', method = 'GET', body, version) => portfolioApi(new Request(base + '/api/stocks' + path, {
+      method, headers: { Origin: base, 'Content-Type': 'application/json', ...(version && { 'If-Match': '"' + version + '"' }) }, body: body ? JSON.stringify(body) : undefined,
     }), db);
     const first = { security: ' Testco ', trade_date: '2024-03-30', type: 'buy', quantity: 3, price: 10000, total_charges: 1, net_amount: 30001 };
     const created = await send('/trades', 'POST', first);
@@ -168,8 +180,11 @@ test('stock API preserves FIFO sale allocations and rejects invalid historical c
     assert.equal((await send('/trades', 'POST', { ...first, trade_date: '2024-03-29', type: 'sell' })).status, 400);
     const sale = { ...first, trade_date: '2025-03-31', type: 'sell', quantity: 4, price: 20000, total_charges: 3, net_amount: 79996 };
     assert.equal((await send('/trades', 'POST', sale)).status, 201);
-    assert.equal((await send('/trades/' + firstId, 'DELETE')).status, 400);
-    assert.equal((await send('/trades/' + firstId, 'PUT', { ...first, quantity: 1 })).status, 400);
+    assert.equal((await send('/trades/' + firstId, 'DELETE', undefined, 1)).status, 400);
+    assert.equal((await send('/trades/' + firstId, 'PUT', { ...first, quantity: 1 }, 1)).status, 400);
+    assert.equal((await send('/trades/' + firstId, 'PUT', { ...first, notes: 'Corrected' }, 1)).status, 200);
+    assert.equal((await send('/trades/' + firstId, 'DELETE', undefined, 1)).status, 412);
+    assert.equal(JSON.parse(sqlite.prepare("SELECT previous_record FROM portfolio_change_history WHERE entity = 'stock_trades'").get().previous_record).notes, '');
     assert.equal((await send('/quotes', 'PUT', { security: 'TESTCO', quote_date: '2025-03-31', price: 16000 })).status, 200);
     const portfolio = await (await send()).json();
     assert.equal(portfolio.holdings[0].quantity, 1);
@@ -332,4 +347,100 @@ test('dividend sync stores ex-dates once and estimates entitlement across buys a
   } finally {
     sqlite.close();
   }
+});
+
+test('mutual fund API matches fractional FIFO redemptions and prevents invalid history edits', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  try {
+    migrate(sqlite);
+    const db = databaseAdapter(sqlite);
+    const host = 'https://portfolio.example';
+    const send = (path = '', method = 'GET', body, version) => portfolioApi(new Request(host + '/api/mutual-funds' + path, {
+      method, headers: { Origin: host, 'Content-Type': 'application/json', ...(version && { 'If-Match': '"' + version + '"' }) }, body: body && JSON.stringify(body),
+    }), db);
+    const scheme_code = '123456';
+    assert.equal((await send('/schemes', 'POST', { scheme_code, scheme_name: 'Test scheme', nav: '160.123456', nav_date: '2025-05-01' })).status, 201);
+    const buy = { scheme_code, type: 'sip', folio: 'A', trade_date: '2025-01-01', units: '2.125', nav: '100', amount: '212.50', net_amount: '212.50' };
+    const purchase = await send('/transactions', 'POST', buy);
+    assert.equal(purchase.status, 201);
+    const { id } = await purchase.json();
+    assert.equal((await send('/transactions', 'POST', { ...buy, type: 'dividend_reinvestment', trade_date: '2025-02-01', units: '1.25', net_amount: '150.00' })).status, 201);
+    const sell = { ...buy, type: 'redemption', trade_date: '2025-03-01', units: '2.625', nav: '150', amount: '393.75', net_amount: '390.00' };
+    const redemption = await send('/transactions', 'POST', sell);
+    assert.equal(redemption.status, 201);
+    assert.equal((await send('/transactions/' + id, 'DELETE', undefined, 1)).status, 409);
+    assert.equal((await send('/transactions/' + id, 'PUT', { ...buy, trade_date: '2025-04-01' }, 1)).status, 409);
+    assert.equal((await send('/transactions', 'POST', { ...sell, units: '0.750001' })).status, 409);
+    const { holdings: [holding], sales: [sale] } = await (await send()).json();
+    assert.equal(holding.units, 750000);
+    assert.equal(holding.cost, 9000);
+    assert.equal(holding.value, 12009);
+    assert.equal(sale.cost, 27250);
+    assert.equal(sale.realised, 11750);
+    assert.deepEqual(sale.allocations.map(lot => [lot.acquired, lot.units, lot.cost]),
+      [['2025-01-01', 2125000, 21250], ['2025-02-01', 500000, 6000]]);
+    assert.equal(sale.allocations.reduce((sum, lot) => sum + lot.proceeds, 0), 39000);
+    assert.equal((await send('/transactions', 'POST', { ...buy, folio: 'B' })).status, 201);
+    assert.equal((await send('/transactions', 'POST', { ...sell, units: '1.000000' })).status, 409);
+    assert.equal((await send('/transactions', 'POST', { ...sell, folio: 'B', units: '1.000000' })).status, 201);
+    const folioSale = (await (await send()).json()).sales.find(row => row.folio === 'B');
+    assert.equal(folioSale.allocations[0].folio, 'B');
+    assert.equal(folioSale.allocations[0].cost, 10000);
+    assert.equal((await send('/transactions/' + sale.id, 'PUT', { ...sell, notes: 'Verified' }, 1)).status, 200);
+    assert.equal((await send('/transactions/' + sale.id, 'DELETE', undefined, 1)).status, 412);
+    assert.equal((await send('/transactions/' + sale.id, 'DELETE', undefined, 2)).status, 200);
+    const history = sqlite.prepare("SELECT operation, previous_record FROM portfolio_change_history WHERE entity = 'mutual_fund_transactions' ORDER BY id").all();
+    assert.deepEqual(history.map(row => [row.operation, JSON.parse(row.previous_record).notes]), [['update', ''], ['delete', 'Verified']]);
+  } finally { sqlite.close(); }
+});
+
+test('AMFI directory handles plan and option columns and older NAV reports', async t => {
+  const { amfiSchemes } = await import('../src/amfi.js');
+  t.mock.method(globalThis, 'fetch', async () => new Response([
+    'Open Ended Schemes(Equity Scheme - Index Funds)',
+    'Example Mutual Fund',
+    '123456;INF000000001;-;Example Index Fund;Direct Plan;Growth Option;123.4567;01-May-2025',
+    '123457;INF000000002;-;Example Legacy Fund;12.34;02-May-2025',
+  ].join('\r\n')));
+  const [direct, legacy] = await amfiSchemes(() => true);
+  assert.equal(direct.scheme_name, 'Example Index Fund · Direct Plan · Growth Option');
+  assert.equal(direct.nav, 123456700);
+  assert.equal(direct.nav_date, '2025-05-01');
+  assert.equal(direct.category, 'Equity Scheme');
+  assert.equal(legacy.nav, 12340000);
+});
+
+test('folio migration preserves and flags legacy cross-folio sales until corrected', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  try {
+    migrate(sqlite, 1, 9);
+    sqlite.exec(`
+      INSERT INTO mutual_funds (scheme_code, scheme_name, fund_house, category, sub_category)
+      VALUES ('123456', 'Legacy scheme', '', '', '');
+      INSERT INTO mutual_fund_transactions
+      (scheme_code, trade_date, type, units, nav, amount, stamp_duty, charges, gst, net_amount, folio, order_id, notes)
+      VALUES ('123456', '2025-01-01', 'buy', 1000000, 1000000, 100, 0, 0, 0, 100, 'A', '', ''),
+      ('123456', '2025-02-01', 'redemption', 500000, 2000000, 100, 0, 0, 0, 100, 'B', '', '');
+    `);
+    migrate(sqlite, 10);
+    const host = 'https://portfolio.example';
+    const base = host + '/api/mutual-funds';
+    const db = databaseAdapter(sqlite);
+    const read = async () => (await portfolioApi(new Request(base), db)).json();
+    const before = await read();
+    assert.equal(before.trades.length, 2);
+    assert.deepEqual(before.issues, [{ scheme_code: '123456', folio: 'B' }]);
+    assert.deepEqual(before.sales, []);
+
+    const corrected = await portfolioApi(new Request(base + '/transactions/2', {
+      method: 'PUT',
+      headers: { Origin: host, 'Content-Type': 'application/json', 'If-Match': '"1"' },
+      body: JSON.stringify({ scheme_code: '123456', trade_date: '2025-02-01', type: 'redemption', units: '0.5', nav: '2', amount: '1', net_amount: '1', folio: 'A' }),
+    }), db);
+    assert.equal(corrected.status, 200);
+    const after = await read();
+    assert.deepEqual(after.issues, []);
+    assert.equal(after.sales[0].allocations[0].acquisition_id, 1);
+    assert.equal(after.sales[0].realised, 50);
+  } finally { sqlite.close(); }
 });
