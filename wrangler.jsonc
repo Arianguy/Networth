@@ -1,0 +1,21 @@
+{
+  "name": "networth",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-14",
+  "workers_dev": true,
+  "preview_urls": false,
+  "keep_vars": true,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "networth",
+      "database_id": "4eaf31ae-6e67-4bca-a57c-d034588ea6d5",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
