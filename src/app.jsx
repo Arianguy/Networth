@@ -198,7 +198,9 @@ function DepositTable({ rows, edit, emptyMessage = 'No fixed deposits recorded y
   </div>;
 }
 
-const dashboardRupees = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
+const dashboardRupees = new Intl.NumberFormat('en-IN', {
+  style: 'currency', currency: INR, minimumFractionDigits: 0, maximumFractionDigits: 0,
+});
 
 function useDashboardInvestment(endpoint) {
   const [data, setData] = useState(null);
@@ -215,7 +217,8 @@ function useDashboardInvestment(endpoint) {
   return { data, error, load };
 }
 
-const dashboardMoney = amount => amount == null ? '—' : '₹' + dashboardRupees.format(amount / 100);
+const dashboardMoney = (amount, currency = INR) => currency !== INR ? displayMoney(amount, currency) :
+  amount == null ? '—' : dashboardRupees.format(amount / 100);
 const changeColor = amount => amount > 0 ? 'stock-gain' : amount < 0 ? 'stock-loss' : undefined;
 
 function DashboardInvestmentCard({ title, resource, className, metrics, empty }) {
@@ -315,7 +318,7 @@ function PortfolioAnalytics({ holdings, inr, stocks, funds }) {
         {due > 0 && <p role="status">{due} {due === 1 ? 'deposit is' : 'deposits are'} past maturity and still active.</p>}
         {upcoming.length ? <ul>{upcoming.slice(0, 4).map(row => <li key={row.id}>
           <div><strong>{row.institution}</strong><small>{calendar(row.matures)} · {daysUntilMaturity(row.matures, date)} days</small></div>
-          <strong>{row.currency === INR ? dashboardMoney(row.payout) : displayMoney(row.payout, row.currency)}</strong>
+          <strong>{dashboardMoney(row.payout, row.currency)}</strong>
         </li>)}</ul> : <p>No upcoming fixed deposit maturities.</p>}
       </section>
     </div>
@@ -335,7 +338,7 @@ function DashboardCards({ holdings, bankBalances }) {
     const totals = summarize(fixed);
     return { currency, fixed, balances, totals };
   });
-  const values = (label, group, value) => <div key={label}><dt>{label}</dt><dd>{displayMoney(value, group.currency)}</dd></div>;
+  const values = (label, group, value) => <div key={label}><dt>{label}</dt><dd>{dashboardMoney(value, group.currency)}</dd></div>;
   return <>
     <PortfolioAnalytics holdings={holdings} inr={groups.find(group => group.currency === INR)} stocks={stocks} funds={funds} />
     <section className="dashboard-breakdown" aria-labelledby="asset-details-heading">
@@ -350,7 +353,7 @@ function DashboardCards({ holdings, bankBalances }) {
         {!!group.fixed.length && <dl className="dashboard-bank-list">
           {Object.entries(Object.groupBy(group.fixed, row => row.institution)).sort(([a], [b]) => a.localeCompare(b)).map(([bank, rows]) => {
             const totals = summarize(rows);
-            return <div key={bank}><dt>{bank}</dt><dd>{money(totals.principal, group.currency)}<span>{displayMoney(totals.unavailable ? null : totals.interest, group.currency)} interest</span></dd></div>;
+            return <div key={bank}><dt>{bank}</dt><dd>{dashboardMoney(totals.principal, group.currency)}<span>{dashboardMoney(totals.unavailable ? null : totals.interest, group.currency)} interest</span></dd></div>;
           })}
         </dl>}
       </div>)}
