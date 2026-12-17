@@ -19,9 +19,17 @@ New deposits and bank accounts use INR automatically. Enter the account referenc
 
 Use **Add Bank** inside Add Deposit to save a bank and select it for that deposit. Open **Update Bank Balance** from Fixed Deposits to choose an update date, select or add bank accounts, and save one or more balances in a single update. Reopen the form to see each account’s latest balance.
 
-## Cloudflare phase
+## Cloudflare deployment
 
-[PLAN.md](PLAN.md) covers the planned Workers, Static Assets, D1, and Cloudflare Access deployment. The project includes the D1 migration and a Worker with Cloudflare Access token validation. Local data remains on this machine until a deliberate migration.
+[PLAN.md](PLAN.md) covers the planned Workers, Static Assets, D1, and Cloudflare Access deployment. The project includes the D1 migration and a Worker with Cloudflare Access token validation. The production Worker uses the `portfolio` D1 database. Local portfolio records stay in SQLite until they are explicitly migrated.
+
+```sh
+npm ci
+npx cf d1 migrations apply 680b9265-d5dc-4a9e-adf8-00dd9d8b25a2 --dir migrations
+npm run deploy
+```
+
+The deployed Worker uses Cloudflare Access. Its `ACCESS_ISSUER`, `ACCESS_AUD`, and `OWNER_EMAIL` bindings are stored as Worker secrets.
 
 ## Stocks
 

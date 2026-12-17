@@ -5,7 +5,8 @@
   "scripts": {
     "build": "vite build",
     "dev": "vite --host 127.0.0.1",
-    "test": "node --test"
+    "test": "node --test",
+    "deploy": "NETWORTH_CLOUDFLARE_BUILD=1 cf deploy"
   },
   "keywords": [],
   "author": "",
@@ -21,6 +22,8 @@
     "rollup": "4.69.3"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.1.1",
+    "cf": "^1.1.0",
     "vite": "https://registry.npmjs.org/vite/-/vite-7.0.6.tgz"
   },
   "private": true

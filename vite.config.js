@@ -4,9 +4,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { defineConfig } from 'vite';
 import { portfolioApi } from './src/worker.js';
 
-export default defineConfig({
+export default defineConfig(async ({ command }) => ({
   server: { host: '127.0.0.1', cors: false },
-  plugins: [{
+  plugins: command === 'build' && process.env.NETWORTH_CLOUDFLARE_BUILD === '1'
+    ? [(await import('@cloudflare/vite-plugin')).cloudflare()] : [{
     name: 'local-portfolio-api',
     configureServer(server) {
       mkdirSync('.local', { recursive: true });
@@ -60,4 +61,4 @@ export default defineConfig({
       });
     },
   }],
-});
+}));
