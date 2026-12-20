@@ -41,7 +41,14 @@ export async function mutualFundApi(request, db, json, readJson) {
   if (!(id ? ['PUT', 'DELETE'].includes(method) : method === 'POST')) return error('Method not allowed.', 405);
   if (request.headers.get('Origin') !== origin) return error('Invalid request origin.', 403);
   if (sync) {
-    const { results } = await db.prepare('SELECT DISTINCT scheme_code FROM mutual_fund_transactions').all();
+    const openSchemes = `SELECT trades.scheme_code FROM mutual_fund_transactions trades
+      JOIN (
+        SELECT scheme_code, folio_key FROM mutual_fund_unit_balances
+        GROUP BY scheme_code, folio_key HAVING MIN(units) >= 0
+      ) valid ON valid.scheme_code = trades.scheme_code AND valid.folio_key = trim(trades.folio)
+      GROUP BY trades.scheme_code
+      HAVING SUM(CASE WHEN trades.type IN ('sell','redemption') THEN -trades.units ELSE trades.units END) > 0`;
+    const { results } = await db.prepare(openSchemes).all();
     const codes = new Set(results.map(row => row.scheme_code));
     if (!codes.size) return json({ updated: 0, total: 0 });
     let listed;
@@ -53,7 +60,8 @@ export async function mutualFundApi(request, db, json, readJson) {
     let updated = 0;
     for (const scheme of listed) {
       const { meta } = await db.prepare(`UPDATE mutual_funds SET nav = ?, nav_date = ?
-        WHERE scheme_code = ? AND (nav_date IS NULL OR nav_date <= ?)`)
+        WHERE scheme_code = ? AND (nav_date IS NULL OR nav_date <= ?)
+          AND scheme_code IN (${openSchemes})`)
         .bind(scheme.nav, scheme.nav_date, scheme.scheme_code, scheme.nav_date).run();
       updated += meta.changes;
     }

@@ -290,7 +290,22 @@ test('refreshing a stock quote stores the provider price and trading date', asyn
     upstream.mock.mockImplementation(async () => new Response(null, { status: 429 }));
     const calls = upstream.mock.callCount();
     assert.equal((await request('/quotes/refresh', 'POST', { security: 'BANKBARODA' })).status, 429);
-    assert.equal(upstream.mock.callCount() - calls, 1);
+    assert.equal(upstream.mock.callCount() - calls, 2);
+    assert.equal((await (await request('')).json()).holdings[0].quote.price, 25445);
+
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-17T16:00:00Z') });
+    upstream.mock.mockImplementation(async url => {
+      if (url.startsWith('https://query1.finance.yahoo.com/')) return new Response(null, { status: 429 });
+      assert.equal(url, 'https://archives.nseindia.com/products/content/sec_bhavdata_full_17122026.csv');
+      return new Response('SYMBOL, SERIES, DATE1, PREV_CLOSE, CLOSE_PRICE\nBANKBARODA, EQ, 17-Dec-2026, 251.00, 255.75\n');
+    });
+    const fallback = await request('/quotes/refresh', 'POST', { security: 'BANKBARODA' });
+    assert.equal(fallback.status, 200);
+    assert.deepEqual(await fallback.json(), {
+      security: 'BANKBARODA', quote_date: '2026-12-17', price: 25575, previous_close: 25100,
+      week_52_low: null, week_52_high: null, source: 'nse-close',
+    });
+    assert.equal((await (await request('')).json()).holdings[0].quote.price, 25575);
   } finally {
     sqlite.close();
   }
@@ -349,7 +364,7 @@ test('dividend sync stores ex-dates once and estimates entitlement across buys a
   }
 });
 
-test('mutual fund API matches fractional FIFO redemptions and prevents invalid history edits', async () => {
+test('mutual fund API matches fractional FIFO redemptions and prevents invalid history edits', async t => {
   const sqlite = new DatabaseSync(':memory:');
   try {
     migrate(sqlite);
@@ -391,6 +406,18 @@ test('mutual fund API matches fractional FIFO redemptions and prevents invalid h
     assert.equal((await send('/transactions/' + sale.id, 'DELETE', undefined, 2)).status, 200);
     const history = sqlite.prepare("SELECT operation, previous_record FROM portfolio_change_history WHERE entity = 'mutual_fund_transactions' ORDER BY id").all();
     assert.deepEqual(history.map(row => [row.operation, JSON.parse(row.previous_record).notes]), [['update', ''], ['delete', 'Verified']]);
+    const closedCode = '123457';
+    assert.equal((await send('/schemes', 'POST', { scheme_code: closedCode, scheme_name: 'Fully redeemed scheme' })).status, 201);
+    assert.equal((await send('/transactions', 'POST', { ...buy, scheme_code: closedCode })).status, 201);
+    assert.equal((await send('/transactions', 'POST', { ...sell, scheme_code: closedCode, units: buy.units })).status, 201);
+    t.mock.method(globalThis, 'fetch', async () => new Response(
+      '123457;-;-;Fully redeemed scheme;170;02-May-2025\n123456;-;-;Test scheme;170;02-May-2025\n',
+    ));
+    assert.deepEqual(await (await send('/sync-navs', 'POST')).json(), { updated: 1, total: 1 });
+    const refreshed = await (await send()).json();
+    assert.equal(refreshed.funds.find(row => row.scheme_code === closedCode).nav, null);
+    assert.equal(refreshed.holdings[0].fund.nav, 170000000);
+    assert.equal(refreshed.sales.find(row => row.scheme_code === closedCode).realised, 17750);
   } finally { sqlite.close(); }
 });
 

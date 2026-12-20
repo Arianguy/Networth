@@ -9,6 +9,39 @@ function optionalPrice(value) {
   return Number.isSafeInteger(minor) && minor > 0 && minor <= 1_000_000_000 ? minor : null;
 }
 
+async function requestNseClosingPrice(security, fetchQuote) {
+  const date = new Date(nseDate.format(new Date()) + 'T00:00:00Z');
+  for (let offset = 0; offset < 7; offset++, date.setUTCDate(date.getUTCDate() - 1)) {
+    if (date.getUTCDay() === 0 || date.getUTCDay() === 6) continue;
+    const quote_date = date.toISOString().slice(0, 10);
+    const [year, month, day] = quote_date.split('-');
+    const url = `https://archives.nseindia.com/products/content/sec_bhavdata_full_${day}${month}${year}.csv`;
+    try {
+      const response = await fetchQuote(url, { signal: AbortSignal.timeout(4500) });
+      if (response.status === 404) continue;
+      if (!response.ok) return null;
+      const [header, ...rows] = (await response.text()).split(/\r?\n/);
+      const columns = header.split(',').map(value => value.trim());
+      const indices = ['SYMBOL', 'SERIES', 'DATE1', 'CLOSE_PRICE', 'PREV_CLOSE'].map(name => columns.indexOf(name));
+      if (indices.includes(-1)) return null;
+      const [symbol, series, session, close, prior] = indices;
+      const reportDate = new Intl.DateTimeFormat('en-GB', {
+        day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC',
+      }).format(date).replaceAll(' ', '-').replace('Sept', 'Sep');
+      for (const row of rows) {
+        const fields = row.split(',');
+        if (fields[symbol]?.trim() !== security || fields[series]?.trim() !== 'EQ' || fields[session]?.trim() !== reportDate) continue;
+        const price = optionalPrice(fields[close]);
+        if (price !== null) return { security, price, quote_date, previous_close: optionalPrice(fields[prior]), source: 'nse-close' };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export async function requestStockQuote(security, exchange, fetchQuote = fetch) {
   const suffixes = exchange === 'BSE' ? ['.BO', '.NS'] : ['.NS', '.BO'];
   for (const suffix of suffixes) {
@@ -16,7 +49,11 @@ export async function requestStockQuote(security, exchange, fetchQuote = fetch) 
     const url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(symbol);
     try {
       const response = await fetchQuote(url, { signal: AbortSignal.timeout(4500), headers: { Accept: 'application/json' } });
-      if (response.status === 429) throw new QuoteRateLimitError('Yahoo Finance rate limited the sync. Try again later.');
+      if (response.status === 429) {
+        const closing = exchange === 'NSE' ? await requestNseClosingPrice(security, fetchQuote) : null;
+        if (closing) return closing;
+        throw new QuoteRateLimitError('Yahoo Finance rate limited the sync. No fallback price was available. Saved prices are still shown.');
+      }
       if (!response.ok) continue;
       const meta = (await response.json()).chart?.result?.[0]?.meta;
       if (meta?.symbol !== symbol || meta.currency !== 'INR') continue;

@@ -222,7 +222,7 @@ export function MutualFundsPage() {
     try {
       const result = await api(endpoint + '/sync-navs', 'POST', {});
       await load();
-      setNotice(`Synced NAVs for ${result.updated} of ${result.total} schemes.`);
+      setNotice(result.total ? `Synced NAVs for ${result.updated} of ${result.total} held schemes.` : 'No held schemes to sync.');
     } catch (err) { setNotice(err.message); }
     finally { setSyncing(false); }
   }

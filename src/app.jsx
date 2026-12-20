@@ -258,16 +258,19 @@ function PortfolioAnalytics({ holdings, inr, stocks, funds }) {
   const fundData = funds.data && !funds.data.issues.length ? funds.data : null;
   const stockValue = stocks.data ? valuedTotal(stocks.data.holdings, 'value') : null;
   const fundValue = fundData ? valuedTotal(fundData.holdings, 'value') : null;
+  const stockCost = stocks.data ? totalOf(stocks.data.holdings, 'cost') : null;
+  const fundCost = fundData ? totalOf(fundData.holdings, 'cost') : null;
+  const bankBalance = totalOf(inr.balances, 'balance');
   const assets = [
     { label: 'Fixed deposits', kind: 'deposits', value: inr.totals.principal },
-    { label: 'Bank balance', kind: 'cash', value: totalOf(inr.balances, 'balance') },
-    { label: 'Stocks', kind: 'stocks', value: stockValue },
-    { label: 'Mutual funds', kind: 'funds', value: fundValue },
+    { label: 'Bank balance', kind: 'cash', value: bankBalance },
+    { label: 'Stocks', kind: 'stocks', value: stockCost },
+    { label: 'Mutual funds', kind: 'funds', value: fundCost },
   ];
-  const complete = assets.every(asset => asset.value != null);
-  const total = complete ? totalOf(assets, 'value') : null;
-  const invested = stocks.data && fundData
-    ? inr.totals.principal + totalOf(stocks.data.holdings, 'cost') + totalOf(fundData.holdings, 'cost') : null;
+  const complete = stockValue != null && fundValue != null;
+  const total = complete ? inr.totals.principal + bankBalance + stockValue + fundValue : null;
+  const allocationTotal = assets.every(asset => asset.value != null) ? totalOf(assets, 'value') : null;
+  const invested = allocationTotal == null ? null : allocationTotal - bankBalance;
   const formats = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 1 });
   const date = today();
   const upcoming = holdings.filter(row => row.matures >= date).sort((a, b) => a.matures.localeCompare(b.matures));
@@ -288,11 +291,11 @@ function PortfolioAnalytics({ holdings, inr, stocks, funds }) {
           <div><dt>Maturing in 12 months</dt><dd>{dashboardMoney(projected.unavailable ? null : projected.payout)}</dd></div></dl>
       </section>
       <section className="dashboard-card portfolio-allocation">
-        <h2>Asset allocation <small aria-label="Indian rupees">₹</small></h2>
+        <h2>Asset allocation at cost <small aria-label="Indian rupees">₹</small></h2>
         <ul>{assets.map(({ label, kind, value }) => <li key={kind}>
           <div><span><i className={'allocation-dot allocation-' + kind} aria-hidden="true" />{label}</span><strong>{dashboardMoney(value)}</strong></div>
-          {total > 0 && <div className="allocation-share"><progress className={'allocation-' + kind}
-            aria-label={label + ' share of the tracked portfolio'} value={value} max={total} /><span>{formats.format(value / total)}</span></div>}
+          {allocationTotal > 0 && <div className="allocation-share"><progress className={'allocation-' + kind}
+            aria-label={label + ' share of the allocation at cost'} value={value} max={allocationTotal} /><span>{formats.format(value / allocationTotal)}</span></div>}
         </li>)}</ul>
       </section>
     </div>

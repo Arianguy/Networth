@@ -161,8 +161,8 @@ async function stocksApi(request, db, pathname) {
     const saved = {
       security, quote_date: quoteData.quote_date, price: quoteData.price,
       previous_close: refreshQuote ? quoteData.previous_close : null,
-      week_52_low: refreshQuote ? quoteData.week_52_low : null,
-      week_52_high: refreshQuote ? quoteData.week_52_high : null,
+      week_52_low: refreshQuote ? quoteData.week_52_low ?? null : null,
+      week_52_high: refreshQuote ? quoteData.week_52_high ?? null : null,
     };
     const { meta } = await db.prepare(`INSERT INTO stock_quotes (security, quote_date, price, previous_close, week_52_low, week_52_high)
       SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM stock_trades WHERE security = ?)
@@ -170,7 +170,7 @@ async function stocksApi(request, db, pathname) {
         previous_close = excluded.previous_close, week_52_low = excluded.week_52_low, week_52_high = excluded.week_52_high
       WHERE stock_quotes.quote_date <= excluded.quote_date`)
       .bind(security, saved.quote_date, saved.price, saved.previous_close, saved.week_52_low, saved.week_52_high, security).run();
-    return meta.changes ? json(saved) : json({ error: 'This stock has no trades or already has a newer quote.' }, 409);
+    return meta.changes ? json({ ...saved, ...(quoteData.source === 'nse-close' && { source: 'nse-close' }) }) : json({ error: 'This stock has no trades or already has a newer quote.' }, 409);
   }
 
   let trade;

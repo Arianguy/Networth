@@ -120,12 +120,21 @@ function StockEditor({ editor, securities, accounts, addAccount, close, saved })
   const [addingAccount, setAddingAccount] = useState(false);
   const [exchange, setExchange] = useState(trade?.exchange ?? '');
   const [type, setType] = useState(trade?.type ?? (newSale ? 'sell' : 'buy'));
+  const [netAmount, setNetAmount] = useState(trade ? inputAmount(tradeNet(trade)) : '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const cashTrade = type === 'buy' || type === 'sell';
   const split = type === 'split';
   const title = quote ? 'Update market price' : trade ? 'Edit stock transaction' : 'Add stock transaction';
+
+  function updateNetAmount(form, tradeType) {
+    const quantity = Number(form.elements.quantity.value);
+    const price = tradeEmailAmount(form.elements.price.value);
+    const totalCharges = tradeEmailAmount(form.elements.total_charges.value || '0');
+    const amount = tradeNet({ type: tradeType, quantity, price, total_charges: totalCharges });
+    setNetAmount(quantity > 0 && price > 0 && Number.isSafeInteger(amount) && amount >= 0 ? inputAmount(amount) : '');
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -152,11 +161,20 @@ function StockEditor({ editor, securities, accounts, addAccount, close, saved })
 
   return <><dialog ref={dialog} aria-labelledby="stock-editor-heading" onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
     <h2 id="stock-editor-heading">{title}</h2>
-    <form onSubmit={submit}>
+    <form onSubmit={submit} onChange={event => {
+      if (!quote && cashTrade && ['quantity', 'price', 'total_charges'].includes(event.target.name)) {
+        updateNetAmount(event.currentTarget, type);
+      }
+    }}>
       <div className="form-grid">
         {quote ? <label>Stock<input value={quote.security} readOnly /></label> : <>
           <StockPicker trade={trade ?? (newSale ? { security: newSale } : null)} securities={securities} selected={item => { if (item.exchange) setExchange(item.exchange); }} />
-          <label>Transaction type<select value={type} onChange={event => setType(event.target.value)}>{tradeTypes.map(item => <option key={item} value={item}>{item[0].toUpperCase() + item.slice(1)}</option>)}</select></label>
+          <label>Transaction type<select value={type} onChange={event => {
+            const nextType = event.target.value;
+            setType(nextType);
+            if (cashTrade && (nextType === 'buy' || nextType === 'sell')) updateNetAmount(event.target.form, nextType);
+            else setNetAmount('');
+          }}>{tradeTypes.map(item => <option key={item} value={item}>{item[0].toUpperCase() + item.slice(1)}</option>)}</select></label>
         </>}
         <DateField label={quote ? 'Quote date' : 'Trade date'} name="date" defaultValue={trade?.trade_date ?? quote?.quote?.quote_date ?? today()} />
         {!quote && (split ? <>
@@ -166,8 +184,8 @@ function StockEditor({ editor, securities, accounts, addAccount, close, saved })
         {(quote || cashTrade) && <label>Price per share (INR)<input name="price" inputMode="decimal" defaultValue={inputAmount(quote?.quote?.price ?? trade?.price)} required /></label>}
         {!quote && <>
           {cashTrade && <>
-            <label>Total Charges (INR)<input name="total_charges" inputMode="decimal" defaultValue={trade ? inputAmount(tradeCharges(trade)) : ''} placeholder="0.00" required /></label>
-            <label>Net Amount {type === 'sell' ? '(received)' : '(paid)'}<input name="net_amount" inputMode="decimal" defaultValue={trade ? inputAmount(tradeNet(trade)) : ''} required /></label>
+            <label>Total Charges (INR)<input name="total_charges" inputMode="decimal" defaultValue={trade ? inputAmount(tradeCharges(trade)) : '0.00'} required /></label>
+            <label>Net Amount {type === 'sell' ? '(received)' : '(paid)'}<input name="net_amount" inputMode="decimal" value={netAmount} onChange={event => setNetAmount(event.target.value)} required /></label>
           </>}
           <label>Exchange<input name="exchange" maxLength="20" value={exchange} onChange={event => setExchange(event.target.value)} placeholder="NSE or BSE" /></label>
           <div className="bank-picker span">
@@ -375,8 +393,9 @@ export function StocksPage() {
           return { ...holding, quote, value, unrealised: value - holding.cost };
         }),
       }));
+      const closing = [...quotes.values()].filter(quote => quote.source === 'nse-close').length;
       setPriceNotice({
-        message: `Synced ${quotes.size} of ${holdings.length} stock prices.` + (paused ? ' ' + paused :
+        message: `Synced ${quotes.size} of ${holdings.length} stock prices.` + (closing ? ` Used NSE closing prices for ${closing}.` : '') + (paused ? ' ' + paused :
           failed.length ? ' Quotes unavailable for ' + failed.map(row => row.security).join(', ') + '.' : ''),
         failed,
       });

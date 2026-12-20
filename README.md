@@ -21,11 +21,11 @@ Use **Add Bank** inside Add Deposit to save a bank and select it for that deposi
 
 ## Cloudflare deployment
 
-[PLAN.md](PLAN.md) covers the planned Workers, Static Assets, D1, and Cloudflare Access deployment. The project includes the D1 migration and a Worker with Cloudflare Access token validation. The production Worker uses the `portfolio` D1 database. Local portfolio records stay in SQLite until they are explicitly migrated.
+[PLAN.md](PLAN.md) covers the planned Workers, Static Assets, D1, and Cloudflare Access deployment. The project includes the D1 migration and a Worker with Cloudflare Access token validation. The production Worker uses the `networth` D1 database. Local portfolio records stay in SQLite until they are explicitly migrated.
 
 ```sh
 npm ci
-npx cf d1 migrations apply 680b9265-d5dc-4a9e-adf8-00dd9d8b25a2 --dir migrations
+npx cf d1 migrations apply 4eaf31ae-6e67-4bca-a57c-d034588ea6d5 --dir migrations
 npm run deploy
 ```
 
@@ -33,7 +33,7 @@ The deployed Worker uses Cloudflare Access. Its `ACCESS_ISSUER`, `ACCESS_AUD`, a
 
 ## Stocks
 
-Use **Stocks** to record buys, sells, bonuses, and splits. Use one symbol or ISIN consistently for the same security, even if you trade it on more than one exchange. Stock suggestions search NSE’s public equity and SME lists by symbol, company name, and ISIN. The bundled starter catalog and your saved symbols remain available if NSE is unreachable. You can also enter a symbol manually. Enter total charges and net amount from your trade email. Holdings show FIFO cost based on net amount paid and show average buy price from the recorded execution prices. Use **Add Account** to save broker accounts. Sales draw from the selected account’s FIFO lots. Older trades without an assigned broker account stay together until reassigned. Use **Sync Price** beside Stocks to fetch the latest available Yahoo Finance quote and trading date for every open holding. When a quote is unavailable, enter a dated price manually. Expand a holding to edit its individual open transactions.
+Use **Stocks** to record buys, sells, bonuses, and splits. Use one symbol or ISIN consistently for the same security, even if you trade it on more than one exchange. Stock suggestions search NSE’s public equity and SME lists by symbol, company name, and ISIN. The bundled starter catalog and your saved symbols remain available if NSE is unreachable. You can also enter a symbol manually. Enter total charges from your trade email. Net Amount fills in automatically and can be adjusted to match the email. Holdings show FIFO cost based on net amount paid and show average buy price from the recorded execution prices. Use **Add Account** to save broker accounts. Sales draw from the selected account’s FIFO lots. Older trades without an assigned broker account stay together until reassigned. Use **Sync Price** beside Stocks to fetch the latest available Yahoo Finance quote and trading date for every open holding. When a quote is unavailable, enter a dated price manually. Expand a holding to edit its individual open transactions.
 
 **Sold History** includes partially and fully sold positions. Open **Matched lots** to see which acquisition lots supplied each sale. **Transactions** lets you edit the trade ledger. Changes are validated against later transactions before saving. See the [plan](PLAN.md) for the future Taxation page's data requirements.
 
