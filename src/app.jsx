@@ -4,6 +4,7 @@ import { archived, calendar, daysUntilMaturity, INR, depositTerms, digits, minor
 import { api } from './api';
 import { DateField } from './date-field';
 import { StocksPage } from './stocks-page';
+import { IncomeTaxPage } from './income-tax-page';
 import { MutualFundsPage } from './mutual-funds-page';
 import { BankBalanceEditor, NewBank, useDialog } from './bank-forms';
 import './style.css';
@@ -202,7 +203,7 @@ const dashboardRupees = new Intl.NumberFormat('en-IN', {
   style: 'currency', currency: INR, minimumFractionDigits: 0, maximumFractionDigits: 0,
 });
 
-function useDashboardInvestment(endpoint) {
+function useDashboardInvestment(endpoint, enabled = true) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
   async function load() {
@@ -213,7 +214,7 @@ function useDashboardInvestment(endpoint) {
       setError(true);
     }
   }
-  useEffect(() => { load(); }, [endpoint]);
+  useEffect(() => { if (enabled) load(); }, [endpoint, enabled]);
   return { data, error, load };
 }
 
@@ -337,7 +338,11 @@ function DashboardCards({ holdings, bankBalances }) {
   const cashTotal = rows => rows.reduce((sum, row) => sum + row.balance, 0);
   const groups = currencies.map(currency => {
     const fixed = deposits[currency] ?? [];
-    const balances = cash[currency] ?? [];
+    const byBank = Object.groupBy(cash[currency] ?? [], row => row.bank);
+    const balances = Object.values(byBank).flatMap(accounts => {
+      const latestDate = accounts.reduce((latest, row) => row.update_date > latest ? row.update_date : latest, '');
+      return accounts.filter(row => row.update_date === latestDate);
+    });
     const totals = summarize(fixed);
     return { currency, fixed, balances, totals };
   });
@@ -365,7 +370,9 @@ function DashboardCards({ holdings, bankBalances }) {
       {groups.filter(group => group.balances.length || group.currency === INR).map(group => <div key={group.currency}>
         <dl>{values('Balance', group, cashTotal(group.balances))}</dl>
         {!!group.balances.length && <dl className="dashboard-bank-list">
-          {Object.entries(Object.groupBy(group.balances, row => row.bank)).map(([bank, rows]) => values(bank, group, cashTotal(rows)))}
+          {Object.entries(Object.groupBy(group.balances, row => row.bank)).map(([bank, rows]) => <div key={bank}>
+            <dt>{bank}</dt><dd>{dashboardMoney(cashTotal(rows), group.currency)}<span>{calendar(rows[0].update_date)}</span></dd>
+          </div>)}
         </dl>}
       </div>)}
       {!bankBalances.length && <p>No bank balances recorded.</p>}
@@ -396,7 +403,10 @@ function App() {
   const stocks = page === '/stocks';
   const mutualFunds = page === '/mutual-funds';
   const investments = stocks || mutualFunds;
-  const dashboard = !investments && page !== '/fixed-deposits';
+  const incomeTax = page === '/income-tax';
+  const taxStocks = useDashboardInvestment('/api/stocks', incomeTax);
+  const taxFunds = useDashboardInvestment('/api/mutual-funds', incomeTax);
+  const dashboard = !incomeTax && !investments && page !== '/fixed-deposits';
   const refreshVersion = useRef(0);
   async function refresh() {
     const version = ++refreshVersion.current;
@@ -404,7 +414,7 @@ function App() {
     setError('');
     try {
       const [deposits, directory, balances] = await Promise.all([
-        api(endpoint), api('/api/banks'), dashboard ? api('/api/bank-balances?as_of=' + today()) : [],
+        api(endpoint), api('/api/banks'), dashboard ? api('/api/bank-balances') : [],
       ]);
       if (version !== refreshVersion.current) return;
       setRows(deposits);
@@ -416,7 +426,7 @@ function App() {
       if (version === refreshVersion.current) setLoading(false);
     }
   }
-  useEffect(() => { if (!investments) refresh(); }, [dashboard, investments]);
+  useEffect(() => { if (!investments) refresh(); }, [dashboard, investments, incomeTax]);
   useEffect(() => {
     const pop = () => setPage(location.pathname);
     window.addEventListener('popstate', pop);
@@ -454,13 +464,15 @@ function App() {
       </div>
       <nav aria-label="Portfolio">
         <a href="/" aria-label="Dashboard" aria-current={dashboard ? 'page' : undefined} onClick={event => navigate(event, '/')}><span className="nav-icon nav-icon-dashboard" aria-hidden="true" /><span className="sidebar-label">Dashboard</span></a>
-        <a href="/fixed-deposits" aria-label="Fixed deposits" aria-current={!investments && !dashboard ? 'page' : undefined} onClick={event => navigate(event, '/fixed-deposits')}><span className="nav-icon nav-icon-deposits" aria-hidden="true" /><span className="sidebar-label">Fixed deposits</span></a>
+        <a href="/fixed-deposits" aria-label="Fixed deposits" aria-current={page === '/fixed-deposits' ? 'page' : undefined} onClick={event => navigate(event, '/fixed-deposits')}><span className="nav-icon nav-icon-deposits" aria-hidden="true" /><span className="sidebar-label">Fixed deposits</span></a>
         <a href="/stocks" aria-label="Stocks" aria-current={stocks ? 'page' : undefined} onClick={event => navigate(event, '/stocks')}><span className="nav-icon nav-icon-stocks" aria-hidden="true" /><span className="sidebar-label">Stocks</span></a>
         <a href="/mutual-funds" aria-label="Mutual Funds" aria-current={mutualFunds ? 'page' : undefined} onClick={event => navigate(event, '/mutual-funds')}><span className="nav-icon nav-icon-funds" aria-hidden="true" /><span className="sidebar-label">Mutual Funds</span></a>
+        <a href="/income-tax" aria-label="Income Tax" aria-current={incomeTax ? 'page' : undefined} onClick={event => navigate(event, '/income-tax')}><span className="nav-icon nav-icon-tax" aria-hidden="true">₹</span><span className="sidebar-label">Income Tax</span></a>
       </nav>
     </div></aside>
     <main className={dashboard ? 'dashboard-page' : mutualFunds ? 'fixed-deposits-page stocks-page mutual-funds-page' : stocks ? 'fixed-deposits-page stocks-page' : 'fixed-deposits-page'}>
-      {stocks ? <StocksPage /> : mutualFunds ? <MutualFundsPage /> : <>
+      {stocks ? <StocksPage /> : mutualFunds ? <MutualFundsPage /> : incomeTax ?
+        <IncomeTaxPage stocks={taxStocks} funds={taxFunds} deposits={rows} loading={loading} error={error} retry={refresh} /> : <>
       <header className="page-head"><div><div className="eyebrow">Personal portfolio</div><h1>{dashboard ? 'Dashboard' : 'Fixed deposits'}</h1>{!dashboard && <p>Manage deposit terms, maturities, and closures.</p>}</div>
       {!dashboard && <div className="page-actions"><button className="primary" onClick={() => edit(empty)}>＋ Add New Deposit</button>
       <button className="quiet" onClick={() => { setBalanceNotice(''); setBalanceEditor(true); }}>Update Bank Balance</button></div>}</header>

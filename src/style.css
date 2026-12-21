@@ -312,3 +312,24 @@ dialog select{
   dialog .table-scroll :is(th,td){padding:7px 3px;overflow-wrap:anywhere}
   .portfolio-allocation li>div:first-child,.portfolio-maturities li{flex-wrap:wrap;overflow-wrap:anywhere}
 }
+
+.nav-icon-tax{display:inline-grid;place-items:center;border:1.5px solid currentColor;border-radius:3px;font-weight:700;font-size:13px;line-height:1}
+.tax-year{display:grid;gap:4px;font-size:.875rem}
+.tax-sections{display:grid;gap:14px}
+.tax-sections .tax-year{max-width:28rem;margin-block:12px}
+.tax-slab-reference{border-top:1px solid var(--line);margin-top:16px;padding-top:12px;color:var(--muted);font-size:.85rem}
+.tax-slab-reference h3{font-size:inherit;margin:0 0 6px}
+.tax-slab-reference dd{color:inherit;font-weight:inherit}
+.tax-slab-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.tax-slab-head>span,.tax-slab-rate{font-weight:700}
+.tax-slab-rate{display:inline-block;margin-inline-start:6px}
+.tax-slab-reference dd{white-space:nowrap;font-variant-numeric:tabular-nums}
+.tax-slab-reference dl{gap:0;margin:0}
+.tax-slab-reference dl>div{align-items:baseline;padding-block:3px;border-top:1px dashed var(--line)}
+.tax-slab-reference dd small{margin-inline-start:8px}
+@media(max-width:575px){
+  .tax-slab-head>span{white-space:nowrap}
+  .tax-slab-reference dl>div{gap:8px}
+  .tax-slab-reference dd small{display:none}
+}
+.tax-slab-reference .tax-slab-note{margin:2px 0 6px;color:inherit;font-size:inherit}
