@@ -333,3 +333,34 @@ dialog select{
   .tax-slab-reference dd small{display:none}
 }
 .tax-slab-reference .tax-slab-note{margin:2px 0 6px;color:inherit;font-size:inherit}
+
+.bank-breakdown-with-balance{grid-template-columns:minmax(70px,.7fr) minmax(0,6fr)}
+.bank-breakdown-with-balance dl{grid-template-columns:minmax(55px,.55fr) repeat(5,minmax(0,1fr))}
+.deposit-count-button,.deposit-sort-button{background:transparent;color:inherit;padding:0;border:0;border-radius:3px;font:inherit}
+.deposit-count-button{color:var(--green);text-decoration:underline;text-underline-offset:2px}
+.deposit-count-button[aria-pressed="true"]{background:#e9f0e8}
+.deposit-sort-button{display:inline-flex;align-items:baseline;gap:4px;text-align:start}
+.deposit-sort-button span{font-size:.85em}
+.deposit-register-filter,.deposit-card-sort{align-items:center;flex-wrap:wrap;gap:8px;padding:8px 12px;font-size:.85rem}
+.deposit-register-filter{display:flex;justify-content:space-between;border-bottom:1px solid var(--line)}
+.deposit-card-sort{display:none}
+.deposit-card-sort label{display:inline-flex;align-items:center;gap:6px}
+@container (max-width:1080px){.deposit-card-sort{display:flex}}
+@container (max-width:820px){
+  .bank-breakdown-with-balance{grid-template-columns:1fr}
+  .bank-breakdown-with-balance dl{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container (max-width:480px){.bank-breakdown-with-balance dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.bank-breakdown-heading{display:none}
+@container (min-width:821px){
+  .bank-breakdown-heading{display:grid;color:var(--muted);font-size:.8rem;font-weight:650}
+  .bank-breakdown-fields{display:grid;gap:5px 10px;grid-template-columns:minmax(60px,.65fr) repeat(3,minmax(0,1fr))}
+  .bank-breakdown-with-balance .bank-breakdown-fields{grid-template-columns:minmax(55px,.55fr) repeat(5,minmax(0,1fr))}
+  .bank-breakdown-row dt{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .bank-breakdown-row dd{margin-top:0}
+}
+@container (max-width:820px){
+  .bank-breakdown-rows{display:grid;gap:6px;margin-top:6px}
+  .bank-breakdown-rows .bank-breakdown-row:not(.bank-breakdown-heading){grid-template-columns:1fr;padding:8px;border:1px solid var(--line);border-radius:8px}
+}

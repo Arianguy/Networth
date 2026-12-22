@@ -93,6 +93,23 @@ const totalColumns = [
   ['payout', 'Maturity amount'],
   ['interest', 'Total interest'],
 ];
+const bankBalanceColumns = ['Bank balance', 'Total with bank'];
+const defaultDepositSort = { field: 'daysBalance', direction: 1 };
+const summaryMoney = (amount, currency) => amount == null ? '—' : new Intl.NumberFormat(
+  currency === INR ? 'en-IN' : 'en', {
+    style: 'currency', currency, currencyDisplay: currency === INR ? 'symbol' : 'code',
+    minimumFractionDigits: 0, maximumFractionDigits: 0,
+  }).format(amount / 10 ** digits(currency));
+
+const bankKey = name => name.trim().toLowerCase();
+
+function latestBankBalances(accounts) {
+  const byBank = Object.groupBy(accounts, row => bankKey(row.bank));
+  return Object.values(byBank).flatMap(group => {
+    const latestDate = group.reduce((latest, row) => row.update_date > latest ? row.update_date : latest, '');
+    return group.filter(row => row.update_date === latestDate);
+  });
+}
 
 function DepositSearch({ query, setQuery }) {
   const [open, setOpen] = useState(Boolean(query));
@@ -117,9 +134,10 @@ function DepositSearch({ query, setQuery }) {
   </div>;
 }
 
-function DepositSummary({ rows, showArchived, nextMaturity, query, setQuery, setShowArchived }) {
+function DepositSummary({ rows, showArchived, nextMaturity, query, setQuery, setShowArchived, bankBalances, bankFilter, selectBank }) {
   const currencies = Object.entries(Object.groupBy(rows, row => row.currency));
-  const formatTotal = (totals, key, currency) => displayMoney(key !== 'principal' && totals.unavailable ? null : totals[key], currency);
+  const formatTotal = (totals, key, currency) => summaryMoney(key !== 'principal' && totals.unavailable ? null : totals[key], currency);
+  const bankRowClass = 'bank-breakdown-row' + (showArchived ? '' : ' bank-breakdown-with-balance');
   return <section className="panel deposit-summary" aria-labelledby="deposit-summary-title">
     <div className="panel-head">
       <h2 id="deposit-summary-title">{showArchived ? 'Archived deposit summary' : 'Active deposit summary'}</h2>
@@ -139,9 +157,10 @@ function DepositSummary({ rows, showArchived, nextMaturity, query, setQuery, set
     </div>
     {currencies.map(([currency, group]) => {
       const total = summarize(group);
-      const banks = Object.entries(Object.groupBy(group, row => row.institution.trim().toLowerCase()))
+      const banks = Object.entries(Object.groupBy(group, row => bankKey(row.institution)))
         .map(([, deposits]) => ({ name: deposits[0].institution, count: deposits.length, totals: summarize(deposits) }))
         .sort((a, b) => a.name.localeCompare(b.name));
+      const balances = Object.groupBy(latestBankBalances(bankBalances.filter(row => row.currency === currency)), row => bankKey(row.bank));
       return <div className="deposit-summary-group" key={currency}>
         <dl className="deposit-summary-totals" aria-label={currency + ' totals'}>
           {totalColumns.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{formatTotal(total, key, currency)}</dd></div>)}
@@ -149,10 +168,31 @@ function DepositSummary({ rows, showArchived, nextMaturity, query, setQuery, set
         <div className="bank-breakdown">
           <h3>Bank-wise totals{currencies.length > 1 ? ' · ' + currency : ''}</h3>
           <div className="bank-breakdown-rows">
-            {banks.map(({ name, count, totals }) => <div className="bank-breakdown-row" key={name}>
-              <h4>{name}</h4>
-              <dl><div><dt>Deposits</dt><dd>{count}</dd></div>{totalColumns.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{formatTotal(totals, key, currency)}</dd></div>)}</dl>
-            </div>)}
+            <div className={bankRowClass + ' bank-breakdown-heading'} aria-hidden="true">
+              <span>Bank</span>
+              <div className="bank-breakdown-fields">
+                {['Deposits', ...totalColumns.map(([, label]) => label), ...(showArchived ? [] : bankBalanceColumns)]
+                  .map(label => <span key={label}>{label}</span>)}
+              </div>
+            </div>
+            {banks.map(({ name, count, totals }) => {
+              const accounts = balances[bankKey(name)];
+              const balance = accounts?.reduce((sum, row) => sum + row.balance, 0);
+              return <div className={bankRowClass} key={name}>
+                <h4>{name}</h4>
+                <dl>
+                  <div><dt>Deposits</dt><dd><button type="button" className="deposit-count-button"
+                    aria-label={'Filter deposits by ' + name} aria-controls="deposit-register"
+                    aria-pressed={bankFilter === bankKey(name)} onClick={() => selectBank(bankKey(name))}>{count}</button></dd></div>
+                  {totalColumns.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{formatTotal(totals, key, currency)}</dd></div>)}
+                  {!showArchived && <>
+                    <div><dt>{bankBalanceColumns[0]}</dt><dd>{summaryMoney(balance, currency)}</dd>
+                      {accounts && <small className="reference">{calendar(accounts[0].update_date)}</small>}</div>
+                    <div><dt>{bankBalanceColumns[1]}</dt><dd>{summaryMoney(balance == null ? null : totals.principal + balance, currency)}</dd></div>
+                  </>}
+                </dl>
+              </div>;
+            })}
           </div>
         </div>
       </div>;
@@ -161,13 +201,24 @@ function DepositSummary({ rows, showArchived, nextMaturity, query, setQuery, set
   </section>;
 }
 
-function DepositTable({ rows, edit, emptyMessage = 'No fixed deposits recorded yet.' }) {
+const depositSortFields = {
+  Institution: 'institution', Principal: 'principal', 'Annual rate': 'rate', 'Start date': 'opened', 'Maturity date': 'matures', 'Days Balance': 'daysBalance',
+};
+
+function DepositTable({ rows, edit, sort, setSort, emptyMessage = 'No fixed deposits recorded yet.' }) {
   if (!rows.length) return <div className="empty">{emptyMessage}</div>;
   const date = today();
   const columns = ['Principal', 'Maturity amount', 'Annual rate', 'Start date', 'Maturity date', 'Term', 'Interest', 'Days Balance'];
-  const entries = [...rows].sort((a, b) => a.matures.localeCompare(b.matures)).map(row => {
+  const entries = rows.map(row => ({
+    row,
+    daysBalance: daysUntilMaturity(row.matures, date),
+  })).sort((a, b) => {
+    const left = sort.field === 'daysBalance' ? a.daysBalance : a.row[sort.field];
+    const right = sort.field === 'daysBalance' ? b.daysBalance : b.row[sort.field];
+    const order = typeof left === 'number' ? left - right : left.localeCompare(right);
+    return sort.direction * order || a.row.matures.localeCompare(b.row.matures);
+  }).map(({ row, daysBalance }) => {
     const terms = depositTerms(row);
-    const daysBalance = daysUntilMaturity(row.matures, date);
     return {
       row,
       values: [
@@ -181,9 +232,27 @@ function DepositTable({ rows, edit, emptyMessage = 'No fixed deposits recorded y
   const account = row => row.account_reference && <small className="reference">{row.account_reference}</small>;
   const action = row => <button className="quiet" aria-label={'Edit ' + row.institution} onClick={() => edit(row)}>Edit</button>;
 
+  const header = label => {
+    const field = depositSortFields[label];
+    const active = sort.field === field;
+    return <th key={label} scope="col" aria-sort={active ? (sort.direction === 1 ? 'ascending' : 'descending') : undefined}>
+      {field ? <button type="button" className="deposit-sort-button" onClick={() =>
+        setSort(previous => ({ field, direction: previous.field === field ? -previous.direction : 1 }))}>
+        {label}<span aria-hidden="true">{active ? (sort.direction === 1 ? '↑' : '↓') : '↕'}</span>
+      </button> : label}
+    </th>;
+  };
   return <div className="deposit-display">
+    <div className="deposit-card-sort">
+      <label>Sort by <select value={sort.field} onChange={event => setSort({ field: event.target.value, direction: 1 })}>
+        {Object.entries(depositSortFields).map(([label, field]) => <option key={field} value={field}>{label}</option>)}
+      </select></label>
+      <button type="button" className="quiet" onClick={() => setSort(previous => ({ ...previous, direction: -previous.direction }))}>
+        {sort.direction === 1 ? 'Ascending ↑' : 'Descending ↓'}
+      </button>
+    </div>
     <div className="table-scroll deposit-table"><table>
-      <thead><tr><th>Institution</th>{columns.map(column => <th key={column}>{column}</th>)}<th><span className="sr">Actions</span></th></tr></thead>
+      <thead><tr>{['Institution', ...columns].map(header)}<th><span className="sr">Actions</span></th></tr></thead>
       <tbody>{entries.map(({ row, values }) => <tr key={row.id}>
         <th scope="row">{row.institution}{account(row)}</th>
         {values.map((value, index) => <td key={columns[index]}>{value}</td>)}
@@ -338,11 +407,7 @@ function DashboardCards({ holdings, bankBalances }) {
   const cashTotal = rows => rows.reduce((sum, row) => sum + row.balance, 0);
   const groups = currencies.map(currency => {
     const fixed = deposits[currency] ?? [];
-    const byBank = Object.groupBy(cash[currency] ?? [], row => row.bank);
-    const balances = Object.values(byBank).flatMap(accounts => {
-      const latestDate = accounts.reduce((latest, row) => row.update_date > latest ? row.update_date : latest, '');
-      return accounts.filter(row => row.update_date === latestDate);
-    });
+    const balances = latestBankBalances(cash[currency] ?? []);
     const totals = summarize(fixed);
     return { currency, fixed, balances, totals };
   });
@@ -398,6 +463,8 @@ function App() {
   const [editError, setEditError] = useState('');
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState('');
+  const [bankFilter, setBankFilter] = useState('');
+  const [depositSort, setDepositSort] = useState(defaultDepositSort);
   const [showArchived, setShowArchived] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const stocks = page === '/stocks';
@@ -414,7 +481,7 @@ function App() {
     setError('');
     try {
       const [deposits, directory, balances] = await Promise.all([
-        api(endpoint), api('/api/banks'), dashboard ? api('/api/bank-balances') : [],
+        api(endpoint), api('/api/banks'), !incomeTax ? api('/api/bank-balances') : [],
       ]);
       if (version !== refreshVersion.current) return;
       setRows(deposits);
@@ -428,14 +495,20 @@ function App() {
   }
   useEffect(() => { if (!investments) refresh(); }, [dashboard, investments, incomeTax]);
   useEffect(() => {
-    const pop = () => setPage(location.pathname);
+    const pop = () => {
+      setPage(location.pathname);
+      if (location.pathname === '/fixed-deposits') setDepositSort(defaultDepositSort);
+    };
     window.addEventListener('popstate', pop);
     return () => window.removeEventListener('popstate', pop);
   }, []);
   function navigate(event, target) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    if (page !== target) history.pushState({}, '', target);
+    if (page !== target) {
+      history.pushState({}, '', target);
+      if (target === '/fixed-deposits') setDepositSort(defaultDepositSort);
+    }
     setPage(target);
   }
   function addBank(item) {
@@ -478,14 +551,23 @@ function App() {
       <button className="quiet" onClick={() => { setBalanceNotice(''); setBalanceEditor(true); }}>Update Bank Balance</button></div>}</header>
       {!dashboard && balanceNotice && <p className="notice" role="status">{balanceNotice}</p>}
       {loading ? <p className="panel empty" role="status">Loading portfolio…</p> : error ? <div className="panel empty"><p role="alert">{error}</p><button className="quiet" onClick={refresh}>Try again</button></div> : dashboard ? <DashboardCards holdings={holdings} bankBalances={bankBalances} /> : <>
-      <DepositSummary rows={visible} showArchived={showArchived} nextMaturity={upcoming[0]}
-        query={query} setQuery={setQuery} setShowArchived={setShowArchived} />
-      <section className="panel" aria-labelledby="deposit-register-title">
-        <DepositTable rows={visible} edit={edit} emptyMessage={query.trim() ? 'No deposits match your search.' : showArchived ? 'No archived deposits.' : 'No active deposits.'} />
+      <DepositSummary rows={visible} bankBalances={bankBalances} bankFilter={bankFilter}
+        selectBank={bank => { setQuery(''); setBankFilter(previous => previous === bank ? '' : bank); }}
+        showArchived={showArchived} nextMaturity={upcoming[0]}
+        query={query} setQuery={value => { setBankFilter(''); setQuery(value); }} setShowArchived={setShowArchived} />
+      <section className="panel" id="deposit-register" aria-labelledby="deposit-register-title">
+        {bankFilter && <div className="deposit-register-filter">
+          <span>Bank: {rows.find(row => bankKey(row.institution) === bankFilter)?.institution ?? bankFilter}</span>
+          <button type="button" className="quiet" onClick={() => setBankFilter('')}>Clear bank filter</button>
+        </div>}
+        <DepositTable rows={visible.filter(row => !bankFilter || bankKey(row.institution) === bankFilter)}
+          sort={depositSort} setSort={setDepositSort} edit={edit}
+          emptyMessage={bankFilter || query.trim() ? 'No deposits match your search.' : showArchived ? 'No archived deposits.' : 'No active deposits.'} />
       </section></>}
       {editor && <DepositEditor editor={editor} banks={banks} addBank={addBank} close={() => setEditor(null)} save={data => mutate(editor.id ? 'PUT' : 'POST', data)} remove={() => mutate('DELETE')} transition={action => mutate('PUT', undefined, action)} error={editError} busy={busy} />}
       {balanceEditor && <BankBalanceEditor banks={banks} addBank={addBank} close={() => setBalanceEditor(false)} saved={count => {
         setBalanceEditor(false);
+        refresh();
         setBalanceNotice(count === 1 ? 'Bank balance saved.' : count + ' bank balances saved.');
       }} />}
       </>}
