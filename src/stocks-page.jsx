@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { api } from './api';
 import { useDialog } from './bank-forms';
 import { DateField } from './date-field';
-import { calendar, INR, minorUnits, parseDisplayDate, today } from './deposits';
+import { ExpandableSearch } from './expandable-search';
+import { calendar, INR, money, minorUnits, parseDisplayDate, today } from './deposits';
 import catalog from './stock-catalog.json';
 import { matchStockDirectory } from './stock-directory';
 import { tradeCharges, tradeEmailAmount, tradeNet, tradeTypes } from './stocks';
@@ -414,6 +415,15 @@ export function StocksPage() {
   const holdings = data?.holdings ?? [];
   const portfolioValue = holdings.every(row => row.value !== null)
     ? holdings.reduce((sum, row) => sum + row.value, 0) : null;
+  const invested = holdings.reduce((sum, row) => sum + row.cost, 0);
+  const previousValue = holdings.every(row => row.quote?.previous_close != null)
+    ? holdings.reduce((sum, row) => sum + row.quote.previous_close * row.quantity, 0) : null;
+  const dayProfit = portfolioValue == null || previousValue == null ? null : portfolioValue - previousValue;
+  const totalProfit = portfolioValue == null ? null : portfolioValue - invested;
+  const summaryAmount = amount => amount == null ? '—' : money(amount, INR);
+  const profitMetric = (profit, base) => stockChange(profit, <>
+    {summaryAmount(profit)}{profit != null && base > 0 && <> ({percentage(profit, base)})</>}
+  </>);
   const edit = trade => <button className="quiet" onClick={() => setEditor({ trade })} aria-label={`Edit ${trade.security} ${trade.type} on ${trade.trade_date}`}>Edit</button>;
 
   return <>
@@ -421,14 +431,32 @@ export function StocksPage() {
       <div><div className="eyebrow">Personal portfolio</div><div className="stock-card-heading"><h1>Stocks</h1>
         <button className="quiet" disabled={priceUpdate || !data?.holdings.length} onClick={syncPrices}>{priceUpdate ? 'Syncing…' : 'Sync Price'}</button>
       </div></div>
-      <button className="primary" onClick={() => setEditor({})}>＋ Add Transaction</button>
-    </header>
-    {error ? <div className="panel empty"><p role="alert">{error}</p><button className="quiet" onClick={load}>Try again</button></div> : !data ? <p role="status">Loading stocks…</p> : <section className="panel">
-      <div className="panel-head stock-toolbar">
-        <div className="stock-views" role="group" aria-label="Stock view">{['Holdings', 'Sold History', 'Transactions'].map(item =>
-          <button type="button" className="quiet" key={item} aria-pressed={view === item} onClick={() => setView(item)}>{item}</button>)}</div>
-        <input type="search" aria-label="Search stocks" placeholder="Search symbol or ISIN" value={search} onChange={event => setSearch(event.target.value)} />
+      <div className="stock-header-actions">
+        <button className="primary" onClick={() => setEditor({})}>＋ Add Transaction</button>
+        {data && !error && (
+          <div className="stock-header-controls">
+            <div className="stock-views" role="group" aria-label="Stock view">
+              {[['Holdings', '▥'], ['Sold History', '◷'], ['Transactions', '☷']].map(([item, icon]) =>
+                <button type="button" className="quiet stock-view-icon" key={item} aria-label={item}
+                  aria-pressed={view === item} onClick={() => setView(item)}>
+                  <span aria-hidden="true">{icon}</span>
+                  <span className="stock-view-tooltip" aria-hidden="true">{item}</span>
+                </button>)}
+            </div>
+            <ExpandableSearch query={search} setQuery={setSearch} label="Search stocks" placeholder="Search symbol or ISIN" />
+          </div>
+        )}
       </div>
+    </header>
+    {data && !error && <section className="dashboard-card stock-portfolio-summary" aria-label="Stock portfolio summary">
+      <dl>
+        <div><dt>Total investment</dt><dd>{summaryAmount(invested)}</dd></div>
+        <div><dt>Current value</dt><dd>{summaryAmount(portfolioValue)}</dd></div>
+        <div><dt>Day’s P&L</dt><dd>{profitMetric(dayProfit, previousValue)}</dd></div>
+        <div><dt>Total P&L</dt><dd>{profitMetric(totalProfit, invested)}</dd></div>
+      </dl>
+    </section>}
+    {error ? <div className="panel empty"><p role="alert">{error}</p><button className="quiet" onClick={load}>Try again</button></div> : !data ? <p role="status">Loading stocks…</p> : <section className="panel">
       {priceNotice && <div className="stock-quote-notice">
         <p role={priceNotice.failed.length ? 'alert' : 'status'}>{priceNotice.message}</p>
         {priceNotice.failed.map(row => <button key={row.security} className="quiet" onClick={() => setEditor({ quote: row })}>Enter {row.security} price manually</button>)}

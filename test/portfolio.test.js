@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { daysUntilMaturity, depositTerms, displayDate, minorUnits, parseDisplayDate, status, waivesInterest } from '../src/deposits.js';
+import { daysUntilMaturity, depositTerms, displayDate, minorUnits, parseDisplayDate, status, summarizeBankBalances, waivesInterest } from '../src/deposits.js';
 import worker, { depositsApi, portfolioApi } from '../src/worker.js';
 
 function migrate(sqlite, from = 1, through = Infinity) {
@@ -135,6 +135,12 @@ test('banks, accounts, and dated balances persist with all-or-nothing batch upda
     const asOf = await (await send('bank-balances?as_of=2026-12-03')).json();
     assert.deepEqual(asOf.map(row => row.balance), [150050, 0]);
     assert.equal((await send('bank-balances?as_of=2026-02-30')).status, 400);
+    assert.equal((await save('2026-12-11', [{ ...first, balance: 10000 }])).status, 201);
+    assert.equal((await save('2026-12-10', [{ account_id: second.id, balance: 5000 }])).status, 201);
+    const accounts = await (await send('bank-balances')).json();
+    assert.deepEqual([...summarizeBankBalances(accounts).values()], [{
+      bank: account.bank, balance: 15000, earliestDate: '2026-12-10', latestDate: '2026-12-11',
+    }]);
 
   } finally {
     sqlite.close();

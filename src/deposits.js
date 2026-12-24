@@ -41,3 +41,19 @@ export function parseDisplayDate(value) {
 }
 
 export const displayDate = iso => iso ? iso.split('-').reverse().join('/') : '';
+
+export const bankKey = name => name.trim().toLowerCase();
+
+export function summarizeBankBalances(accounts) {
+  const banks = new Map();
+  // The balance endpoint returns one latest record per account.
+  for (const { bank, balance, update_date: date } of accounts) {
+    const key = bankKey(bank);
+    const total = banks.get(key) ?? { bank, balance: 0, earliestDate: date, latestDate: date };
+    total.balance += balance;
+    if (date < total.earliestDate) total.earliestDate = date;
+    if (date > total.latestDate) total.latestDate = date;
+    banks.set(key, total);
+  }
+  return banks;
+}

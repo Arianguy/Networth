@@ -364,3 +364,64 @@ dialog select{
   .bank-breakdown-rows{display:grid;gap:6px;margin-top:6px}
   .bank-breakdown-rows .bank-breakdown-row:not(.bank-breakdown-heading){grid-template-columns:1fr;padding:8px;border:1px solid var(--line);border-radius:8px}
 }
+
+@media(min-width:901px){
+  .sidebar .sidebar-content{
+    position:sticky;
+    inset:0 auto auto 0;
+    min-height:0;
+    height:100dvh;
+    overflow-y:auto;
+    z-index:3;
+  }
+}
+.deposit-pinned{
+  position:sticky;
+  top:0;
+  z-index:2;
+  background:#f5f6f1;
+  padding-block:10px;
+  margin-top:-10px;
+}
+.deposit-pinned .deposit-overview{margin-bottom:0}
+.bank-breakdown>summary{cursor:pointer;font-size:.9rem;font-weight:650}
+@media(max-height:600px){
+  .deposit-pinned{max-height:60dvh;overflow-y:auto}
+}
+
+.stock-portfolio-summary{
+  position:sticky;
+  top:0;
+  z-index:2;
+  padding:10px 14px;
+  margin-bottom:10px;
+}
+.stock-portfolio-summary dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 14px}
+.stock-portfolio-summary dl>div{display:block}
+.stock-portfolio-summary dd{margin:2px 0 0;text-align:left;font-weight:650;overflow-wrap:anywhere}
+.stock-portfolio-summary dd .stock-loss{color:#c71624}
+.stock-portfolio-summary dd .stock-gain{color:#17643b}
+.stock-view-icon{position:relative;display:grid;place-items:center;width:36px;height:36px;padding:0;font-size:1.15rem;line-height:1}
+.stock-view-tooltip{
+  position:absolute;
+  inset:calc(100% + 5px) 0 auto auto;
+  z-index:4;
+  visibility:hidden;
+  padding:5px 8px;
+  border-radius:5px;
+  background:#102b25;
+  color:#fff;
+  font-size:.75rem;
+  line-height:1.3;
+  white-space:nowrap;
+  pointer-events:none;
+}
+.stock-view-icon:is(:hover,:focus-visible) .stock-view-tooltip{visibility:visible}
+@media(max-width:575px){.stock-view-tooltip{inset-inline:0 auto}}
+@media(max-width:650px){
+  .stock-portfolio-summary dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.stock-header-actions{display:grid;justify-items:end;gap:6px;min-width:0;max-width:100%}
+.stock-header-controls{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:6px;max-width:100%}
+.stock-header-controls .deposit-search{flex-wrap:wrap;justify-content:flex-end}
+.stock-header-controls .deposit-search input{width:12rem}
