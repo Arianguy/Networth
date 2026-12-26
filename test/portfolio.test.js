@@ -312,6 +312,17 @@ test('refreshing a stock quote stores the provider price and trading date', asyn
       week_52_low: null, week_52_high: null, source: 'nse-close',
     });
     assert.equal((await (await request('')).json()).holdings[0].quote.price, 25575);
+    assert.equal((await request('/trades', 'POST', { ...trade, security: 'ADANIPOWER' })).status, 201);
+    upstream.mock.mockImplementation(async url => {
+      assert.match(url, /^https:\/\/archives\.nseindia\.com\//);
+      return new Response('SYMBOL, SERIES, DATE1, PREV_CLOSE, CLOSE_PRICE\nBANKBARODA, EQ, 17-Dec-2026, 251, 256\nADANIPOWER, EQ, 17-Dec-2026, 190, 186\n');
+    });
+    const beforeBatch = upstream.mock.callCount();
+    const batch = await request('/quotes/refresh', 'POST', { securities: ['BANKBARODA', 'MISSING', 'ADANIPOWER'] });
+    assert.equal(batch.status, 200);
+    assert.deepEqual((await batch.json()).quotes.map(quote => quote.security), ['BANKBARODA', 'ADANIPOWER']);
+    assert.equal(upstream.mock.callCount() - beforeBatch, 1);
+
   } finally {
     sqlite.close();
   }

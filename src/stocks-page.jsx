@@ -373,16 +373,27 @@ export function StocksPage() {
     const failed = [];
     let paused = '';
     try {
-      for (const row of holdings) {
+      for (const [index, row] of holdings.entries()) {
         try {
-          const quote = await api('/api/stocks/quotes/refresh', 'POST', { security: row.security });
+          const quote = await api('/api/stocks/quotes/refresh', 'POST', { security: row.security, yahoo_only: true });
           quotes.set(row.security, quote);
         } catch (err) {
-          failed.push(row);
-          if (err.status === 429) {
-            paused = err.message;
-            break;
+          if (err.status !== 429) {
+            failed.push(row);
+            continue;
           }
+          const remaining = holdings.slice(index);
+          for (let start = 0; start < remaining.length; start += 100) {
+            const batch = remaining.slice(start, start + 100);
+            try {
+              const fallback = await api('/api/stocks/quotes/refresh', 'POST', { securities: batch.map(holding => holding.security) });
+              for (const quote of fallback.quotes) quotes.set(quote.security, quote);
+            } catch (error) {
+              paused = error.message;
+            }
+            failed.push(...batch.filter(holding => !quotes.has(holding.security)));
+          }
+          break;
         }
       }
       setData(previous => ({
@@ -394,9 +405,9 @@ export function StocksPage() {
           return { ...holding, quote, value, unrealised: value - holding.cost };
         }),
       }));
-      const closing = [...quotes.values()].filter(quote => quote.source === 'nse-close').length;
+      const closing = [...quotes.values()].filter(quote => quote.source === 'nse-close');
       setPriceNotice({
-        message: `Synced ${quotes.size} of ${holdings.length} stock prices.` + (closing ? ` Used NSE closing prices for ${closing}.` : '') + (paused ? ' ' + paused :
+        message: `Synced ${quotes.size} of ${holdings.length} stock prices.` + (closing.length ? ` Used NSE closing prices for ${closing.length} (${calendar(closing[0].quote_date)}).` : '') + (paused ? ' ' + paused :
           failed.length ? ' Quotes unavailable for ' + failed.map(row => row.security).join(', ') + '.' : ''),
         failed,
       });

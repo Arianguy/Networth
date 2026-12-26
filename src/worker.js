@@ -1,7 +1,7 @@
 import { parseRecordVersion } from './record-version.js';
 import { mutualFundApi } from './mutual-fund-api.js';
 import { dividendHistory } from './stock-dividends.js';
-import { QuoteRateLimitError, requestStockDividends, requestStockQuote } from './stock-quotes.js';
+import { QuoteRateLimitError, requestStockDividends, requestStockQuote, requestNseClosingPrices } from './stock-quotes.js';
 import { searchNseDirectory } from './stock-directory.js';
 import { stockLedger, StockLedgerError, tradeTypes } from './stocks.js';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
@@ -88,6 +88,16 @@ async function stockDividendsApi(request, db, url) {
   return json({ history, sync: sync ?? null });
 }
 
+async function saveStockQuote(db, saved) {
+  const { meta } = await db.prepare(`INSERT INTO stock_quotes (security, quote_date, price, previous_close, week_52_low, week_52_high)
+      SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM stock_trades WHERE security = ?)
+      ON CONFLICT(security) DO UPDATE SET quote_date = excluded.quote_date, price = excluded.price,
+        previous_close = excluded.previous_close, week_52_low = excluded.week_52_low, week_52_high = excluded.week_52_high
+      WHERE stock_quotes.quote_date <= excluded.quote_date`)
+      .bind(saved.security, saved.quote_date, saved.price, saved.previous_close, saved.week_52_low, saved.week_52_high, saved.security).run();
+  return meta.changes > 0;
+}
+
 async function stocksApi(request, db, pathname) {
   if (pathname === '/api/stocks/broker-accounts') {
     if (request.method === 'GET') {
@@ -136,6 +146,28 @@ async function stocksApi(request, db, pathname) {
   if (request.headers.get('Origin') !== new URL(request.url).origin) return json({ error: 'Invalid request origin.' }, 403);
   const input = method === 'DELETE' ? {} : await readJson(request);
   if (input instanceof Response) return input;
+  if (refreshQuote && Array.isArray(input?.securities)) {
+    const securities = [...new Set(input.securities.map(securityKey))];
+    if (!securities.length || securities.length > 100 || !securities.every(validSecurity)) {
+      return json({ error: 'Enter up to 100 valid stock symbols.' }, 400);
+    }
+    const report = await requestNseClosingPrices();
+    if (!report) return json({ error: 'The NSE closing report is unavailable. Saved prices are still shown.' }, 502);
+    const { results: trades } = await db.prepare(`SELECT security, exchange FROM stock_trades
+      ORDER BY exchange IN ('NSE', 'BSE') DESC, trade_date DESC, id DESC`).all();
+    const exchanges = new Map();
+    for (const trade of trades) {
+      if (!exchanges.has(trade.security)) exchanges.set(trade.security, trade.exchange);
+    }
+    const quotes = [];
+    for (const symbol of securities) {
+      const price = report.get(symbol);
+      if (!price || !exchanges.has(symbol) || exchanges.get(symbol) === 'BSE') continue;
+      const saved = { ...price, week_52_low: null, week_52_high: null };
+      if (await saveStockQuote(db, saved)) quotes.push(saved);
+    }
+    return json({ quotes });
+  }
   const security = securityKey(input?.security);
   if (quote || refreshQuote) {
     if (!validSecurity(security)) return json({ error: 'Enter a valid stock symbol.' }, 400);
@@ -146,7 +178,7 @@ async function stocksApi(request, db, pathname) {
       if (!trade) return json({ error: 'No transactions were found for this stock.' }, 404);
       const exchange = trade.exchange === 'BSE' ? 'BSE' : 'NSE';
       try {
-        quoteData = await requestStockQuote(security, exchange);
+        quoteData = await requestStockQuote(security, exchange, fetch, { fallback: input.yahoo_only !== true });
       } catch (error) {
         if (error instanceof QuoteRateLimitError) return json({ error: error.message }, 429);
         throw error;
@@ -164,13 +196,8 @@ async function stocksApi(request, db, pathname) {
       week_52_low: refreshQuote ? quoteData.week_52_low ?? null : null,
       week_52_high: refreshQuote ? quoteData.week_52_high ?? null : null,
     };
-    const { meta } = await db.prepare(`INSERT INTO stock_quotes (security, quote_date, price, previous_close, week_52_low, week_52_high)
-      SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM stock_trades WHERE security = ?)
-      ON CONFLICT(security) DO UPDATE SET quote_date = excluded.quote_date, price = excluded.price,
-        previous_close = excluded.previous_close, week_52_low = excluded.week_52_low, week_52_high = excluded.week_52_high
-      WHERE stock_quotes.quote_date <= excluded.quote_date`)
-      .bind(security, saved.quote_date, saved.price, saved.previous_close, saved.week_52_low, saved.week_52_high, security).run();
-    return meta.changes ? json({ ...saved, ...(quoteData.source === 'nse-close' && { source: 'nse-close' }) }) : json({ error: 'This stock has no trades or already has a newer quote.' }, 409);
+    const updated = await saveStockQuote(db, saved);
+    return updated ? json({ ...saved, ...(quoteData.source === 'nse-close' && { source: 'nse-close' }) }) : json({ error: 'This stock has no trades or already has a newer quote.' }, 409);
   }
 
   let trade;
