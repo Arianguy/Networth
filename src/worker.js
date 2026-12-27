@@ -420,7 +420,7 @@ export default {
         return json({ error: 'Could not complete the request.' }, 500);
       }
     }
-    const asset = ['/fixed-deposits', '/stocks', '/mutual-funds', '/income-tax'].includes(pathname) ? new Request(new URL('/', request.url), request) : request;
+    const asset = ['/fixed-deposits', '/stocks', '/mutual-funds', '/income-tax', '/cash-flow'].includes(pathname) ? new Request(new URL('/', request.url), request) : request;
     const response = await env.ASSETS.fetch(asset);
     const headers = new Headers(response.headers);
     headers.set('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");

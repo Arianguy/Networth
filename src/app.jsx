@@ -5,6 +5,7 @@ import { api } from './api';
 import { FloatingAddButton } from './floating-add-button';
 import { DateField } from './date-field';
 import { StocksPage } from './stocks-page';
+import { CashFlowPage } from './cash-flow-page';
 import { IncomeTaxPage } from './income-tax-page';
 import { MutualFundsPage } from './mutual-funds-page';
 import { BankBalanceEditor, NewBank, useDialog } from './bank-forms';
@@ -446,10 +447,11 @@ function App() {
   const stocks = page === '/stocks';
   const mutualFunds = page === '/mutual-funds';
   const investments = stocks || mutualFunds;
+  const cashFlow = page === '/cash-flow';
   const incomeTax = page === '/income-tax';
   const taxStocks = useDashboardInvestment('/api/stocks', incomeTax);
   const taxFunds = useDashboardInvestment('/api/mutual-funds', incomeTax);
-  const dashboard = !incomeTax && !investments && page !== '/fixed-deposits';
+  const dashboard = !cashFlow && !incomeTax && !investments && page !== '/fixed-deposits';
   const refreshVersion = useRef(0);
   async function refresh() {
     const version = ++refreshVersion.current;
@@ -457,7 +459,7 @@ function App() {
     setError('');
     try {
       const [deposits, directory, balances] = await Promise.all([
-        api(endpoint), api('/api/banks'), !incomeTax ? api('/api/bank-balances') : [],
+        api(endpoint), cashFlow ? [] : api('/api/banks'), !cashFlow && !incomeTax ? api('/api/bank-balances') : [],
       ]);
       if (version !== refreshVersion.current) return;
       setRows(deposits);
@@ -469,7 +471,7 @@ function App() {
       if (version === refreshVersion.current) setLoading(false);
     }
   }
-  useEffect(() => { if (!investments) refresh(); }, [dashboard, investments, incomeTax]);
+  useEffect(() => { if (!investments) refresh(); }, [dashboard, investments, incomeTax, cashFlow]);
   useEffect(() => {
     const pop = () => {
       setPage(location.pathname);
@@ -521,14 +523,18 @@ function App() {
         <a href="/stocks" aria-label="Stocks" aria-current={stocks ? 'page' : undefined} onClick={event => navigate(event, '/stocks')}><span className="nav-icon nav-icon-stocks" aria-hidden="true" /><span className="sidebar-label">Stocks</span></a>
         <a href="/mutual-funds" aria-label="Mutual Funds" aria-current={mutualFunds ? 'page' : undefined} onClick={event => navigate(event, '/mutual-funds')}><span className="nav-icon nav-icon-funds" aria-hidden="true" /><span className="sidebar-label">Mutual Funds</span></a>
         <a href="/income-tax" aria-label="Income Tax" aria-current={incomeTax ? 'page' : undefined} onClick={event => navigate(event, '/income-tax')}><span className="nav-icon nav-icon-tax" aria-hidden="true">₹</span><span className="sidebar-label">Income Tax</span></a>
+        <a href="/cash-flow" aria-label="Cash flow" aria-current={cashFlow ? 'page' : undefined} onClick={event => navigate(event, '/cash-flow')}>
+          <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6m10-6v6M3 11h18M7 15h3m3 0h4"/></svg>
+          <span className="sidebar-label">Cash flow</span>
+        </a>
       </nav>
     </div></aside>
     <main className={dashboard ? 'dashboard-page' : mutualFunds ? 'fixed-deposits-page stocks-page mutual-funds-page' : stocks ? 'fixed-deposits-page stocks-page' : 'fixed-deposits-page'}>
       {stocks ? <StocksPage /> : mutualFunds ? <MutualFundsPage /> : incomeTax ?
         <IncomeTaxPage stocks={taxStocks} funds={taxFunds} deposits={rows} loading={loading} error={error} retry={refresh} /> : <>
-      {pageHeader}
-      {!dashboard && balanceNotice && <p className="notice" role="status">{balanceNotice}</p>}
-      {loading ? <p className="panel empty" role="status">Loading portfolio…</p> : error ? <div className="panel empty"><p role="alert">{error}</p><button className="quiet" onClick={refresh}>Try again</button></div> : dashboard ? <DashboardCards holdings={holdings} bankBalances={bankBalances} /> : <>
+      {!cashFlow && pageHeader}
+      {!dashboard && !cashFlow && balanceNotice && <p className="notice" role="status">{balanceNotice}</p>}
+      {loading ? <p className="panel empty" role="status">Loading portfolio…</p> : error ? <div className="panel empty"><p role="alert">{error}</p><button className="quiet" onClick={refresh}>Try again</button></div> : cashFlow ? <CashFlowPage deposits={rows} date={date} /> : dashboard ? <DashboardCards holdings={holdings} bankBalances={bankBalances} /> : <>
       <DepositSummary rows={visible} bankBalances={bankBalances} bankFilter={bankFilter}
         selectBank={bank => { setQuery(''); setBankFilter(previous => previous === bank ? '' : bank); }}
         showArchived={showArchived} nextMaturity={upcoming[0]}

@@ -454,3 +454,58 @@ dialog select{
   font-size:1.5rem;
   line-height:1;
 }
+
+/* FD cash-flow calendar */
+.flow-page-head{flex-wrap:wrap}
+.flow-period-controls{display:flex;flex-wrap:wrap;gap:6px 10px;max-width:100%;margin-left:auto}
+.flow-options{display:flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:9px;background:#edf3ec}
+.flow-options button{flex:1;min-height:34px;padding:4px 10px;border:0;border-radius:6px;background:transparent;color:var(--green);font-size:.8rem;font-weight:650;white-space:nowrap}
+.flow-options button:hover{background:#dce9df}
+.flow-options button[aria-pressed=true]{background:var(--green);color:#fff}
+.flow,.flow-metrics,.flow-details{display:grid;gap:14px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.flow-metrics{grid-template-columns:repeat(3,minmax(0,1fr));color:var(--muted);font-size:.9rem}
+.flow-metrics strong{display:block;color:#18312a;font-size:clamp(1rem,2vw,1.8rem);overflow-wrap:anywhere}
+.flow-details{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.flow-period-totals table{white-space:normal;font-size:.82rem}
+.flow-period-totals thead{background:transparent;font-size:.77rem}
+.flow-period-totals :is(th,td){padding:8px 4px}
+.flow-period-totals tbody th{color:var(--muted);font-weight:400}
+.flow-period-totals :is(th,td):not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+.flow-period-totals td{font-weight:650;overflow-wrap:anywhere}
+.flow-list h2{display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between}
+.flow-late{background:linear-gradient(#fff7e8,#fff 95px);border-color:#efce99}
+.flow-late h2 span{color:#985318}
+.flow-row{display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center;gap:6px;padding:10px 0;border-top:1px solid var(--line);font-size:.85rem;overflow-wrap:anywhere}
+.flow-row>:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.flow-head,.flow-row small{color:var(--muted);font-weight:400;font-size:.78rem}
+.flow-row small{display:block}
+.flow-chart-period{margin:18px 0 0;color:var(--muted);font-size:.85rem}
+.flow-chart{display:flex;gap:8px;margin:26px 0 12px;height:240px;font-size:.82rem}
+.flow-axis{display:flex;flex-direction:column;justify-content:space-between;text-align:right;margin:-.75em 0 calc(28px - .75em);color:var(--muted)}
+.flow-bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));flex:1;background:linear-gradient(var(--line) 1px,transparent 1px) top/100% calc((100% - 28px)/4) repeat-y}
+.flow-bars button{display:grid;grid-template-rows:1fr 28px;align-items:center;background:none;color:inherit;padding:0;border:0;border-radius:6px}
+.flow-bars button:hover{background:#1446370a}
+.flow-bars button[aria-pressed=true]{background:#14463712;color:var(--green);font-weight:700}
+.flow-bars button[aria-pressed=true]>:last-child{background:var(--green);color:white;border-radius:6px}
+.flow-plot{height:100%;display:flex;justify-content:center;align-items:flex-end}
+.flow-stack{position:relative;width:66%;display:flex;flex-direction:column-reverse}
+.flow-stack>span:nth-last-child(2){border-radius:3px 3px 0 0}
+.flow-bar-total{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:clamp(9px,1.2vw,12px);font-weight:650}
+.flow-legend{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 20px;font-size:.82rem;overflow-wrap:anywhere}
+.flow i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+@media(max-width:1000px){.flow-details{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:575px){
+  .flow-period-controls{width:100%;margin-left:0}
+  .flow-options{flex:1}
+  .flow-options button{min-height:38px}
+  .sidebar .sidebar-content nav a{width:min(44px,13vw)}
+  .flow .dashboard-card{padding:12px}
+  .flow-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:.8rem}
+  .flow-metrics section:first-child{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between}
+  .flow-chart{height:190px;gap:4px;font-size:clamp(10px,2.8vw,13px)}
+  .flow-row{font-size:.76rem}
+}
+@media(max-width:390px){
+  .flow-axis{display:none}
+  .flow-bars button{font-size:10px}
+}
