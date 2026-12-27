@@ -48,7 +48,18 @@ input,select,textarea{color:inherit;background:#fff;border:1px solid #bccbc2;bor
   .sidebar-content{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:12px 20px}
   .sidebar-header,.sidebar-header .brand{margin:0}
 }
-@media(max-width:575px){.sidebar-content{padding-inline:12px}}
+@media(max-width:575px){
+  .layout{--mobile-nav-height:56px}
+  .sidebar{position:sticky;top:0;z-index:5}
+  .sidebar .sidebar-label,.sidebar .sidebar-toggle{display:none}
+  .sidebar-content{
+    min-height:var(--mobile-nav-height);
+    flex-wrap:nowrap;
+    padding:6px 10px;
+  }
+  .sidebar .sidebar-content nav{flex-wrap:nowrap;gap:2px}
+  .sidebar .sidebar-content nav a{justify-content:center;width:44px;height:44px;padding:0}
+}
 
 .deposit-display{container-type:inline-size}
 .deposit-cards{display:none}
@@ -280,7 +291,7 @@ dialog select{
 @container (max-width:600px){.deposit-summary-controls{margin-inline-start:0}}
 
 .nav-icon-funds{border:2px solid currentColor;border-radius:50%;background:conic-gradient(currentColor 0 25%,transparent 25%)}
-.fund-overview{margin-bottom:16px}
+.fund-overview{position:sticky;top:0;z-index:2;margin-bottom:16px}
 .fund-overview dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px 16px}
 .fund-overview dl>div{display:block}
 .fund-overview dd{text-align:left}
@@ -383,6 +394,9 @@ dialog select{
   padding-block:10px;
   margin-top:-10px;
 }
+@media(max-width:575px){
+  .layout :is(.deposit-pinned,.stock-portfolio-summary,.fund-overview){top:var(--mobile-nav-height)}
+}
 .deposit-pinned .deposit-overview{margin-bottom:0}
 .bank-breakdown>summary{cursor:pointer;font-size:.9rem;font-weight:650}
 @media(max-height:600px){
@@ -425,3 +439,18 @@ dialog select{
 .stock-header-controls{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:6px;max-width:100%}
 .stock-header-controls .deposit-search{flex-wrap:wrap;justify-content:flex-end}
 .stock-header-controls .deposit-search input{width:12rem}
+.page-head button.floating-add{
+  position:fixed;
+  right:calc(16px + env(safe-area-inset-right, 0px));
+  bottom:calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index:4;
+  display:grid;
+  place-items:center;
+  width:48px;
+  height:48px;
+  padding:0;
+  border-radius:50%;
+  box-shadow:0 3px 12px #102b2533;
+  font-size:1.5rem;
+  line-height:1;
+}

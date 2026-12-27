@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { archived, bankKey, summarizeBankBalances, calendar, daysUntilMaturity, INR, depositTerms, digits, minorUnits, money, parseDisplayDate, today, waivesInterest } from './deposits';
 import { api } from './api';
+import { FloatingAddButton } from './floating-add-button';
 import { DateField } from './date-field';
 import { StocksPage } from './stocks-page';
 import { IncomeTaxPage } from './income-tax-page';
@@ -105,13 +106,12 @@ const summaryMoney = (amount, currency) => amount == null ? '—' : new Intl.Num
 const balanceDateLabel = ({ earliestDate, latestDate }) => earliestDate === latestDate ? calendar(latestDate) :
   calendar(earliestDate) + ' – ' + calendar(latestDate);
 
-function DepositSummary({ rows, showArchived, nextMaturity, query, setQuery, setShowArchived, bankBalances, bankFilter, selectBank, pageHeader }) {
+function DepositSummary({ rows, showArchived, nextMaturity, query, setQuery, setShowArchived, bankBalances, bankFilter, selectBank }) {
   const currencies = Object.entries(Object.groupBy(rows, row => row.currency));
   const formatTotal = (totals, key, currency) => summaryMoney(key !== 'principal' && totals.unavailable ? null : totals[key], currency);
   const bankRowClass = 'bank-breakdown-row' + (showArchived ? '' : ' bank-breakdown-with-balance');
   return <>
     <div className="deposit-pinned">
-      {pageHeader}
       <section className="panel deposit-summary deposit-overview" aria-labelledby="deposit-summary-title">
         <div className="panel-head">
           <h2 id="deposit-summary-title">{showArchived ? 'Archived deposit summary' : 'Active deposit summary'}</h2>
@@ -506,7 +506,7 @@ function App() {
   const visible = rows.filter(row => archived(row) === showArchived && row.institution.toLowerCase().includes(query.trim().toLowerCase()));
 
   const pageHeader = <header className="page-head"><div><div className="eyebrow">Personal portfolio</div><h1>{dashboard ? 'Dashboard' : 'Fixed deposits'}</h1>{!dashboard && <p>Manage deposit terms, maturities, and closures.</p>}</div>
-      {!dashboard && <div className="page-actions"><button className="primary" onClick={() => edit(empty)}>＋ Add New Deposit</button>
+      {!dashboard && <div className="page-actions"><FloatingAddButton label="Add New Deposit" onClick={() => edit(empty)} />
       <button className="quiet" onClick={() => { setBalanceNotice(''); setBalanceEditor(true); }}>Update Bank Balance</button></div>}</header>;
 
   return <div className={sidebarCollapsed ? 'layout sidebar-collapsed' : 'layout'}>
@@ -526,10 +526,10 @@ function App() {
     <main className={dashboard ? 'dashboard-page' : mutualFunds ? 'fixed-deposits-page stocks-page mutual-funds-page' : stocks ? 'fixed-deposits-page stocks-page' : 'fixed-deposits-page'}>
       {stocks ? <StocksPage /> : mutualFunds ? <MutualFundsPage /> : incomeTax ?
         <IncomeTaxPage stocks={taxStocks} funds={taxFunds} deposits={rows} loading={loading} error={error} retry={refresh} /> : <>
-      {(dashboard || loading || error) && pageHeader}
+      {pageHeader}
       {!dashboard && balanceNotice && <p className="notice" role="status">{balanceNotice}</p>}
       {loading ? <p className="panel empty" role="status">Loading portfolio…</p> : error ? <div className="panel empty"><p role="alert">{error}</p><button className="quiet" onClick={refresh}>Try again</button></div> : dashboard ? <DashboardCards holdings={holdings} bankBalances={bankBalances} /> : <>
-      <DepositSummary pageHeader={pageHeader} rows={visible} bankBalances={bankBalances} bankFilter={bankFilter}
+      <DepositSummary rows={visible} bankBalances={bankBalances} bankFilter={bankFilter}
         selectBank={bank => { setQuery(''); setBankFilter(previous => previous === bank ? '' : bank); }}
         showArchived={showArchived} nextMaturity={upcoming[0]}
         query={query} setQuery={value => { setBankFilter(''); setQuery(value); }} setShowArchived={setShowArchived} />

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from './api';
+import { FloatingAddButton } from './floating-add-button';
 import { useDialog } from './bank-forms';
 import { DateField } from './date-field';
 import { ExpandableSearch } from './expandable-search';
@@ -443,7 +444,7 @@ export function StocksPage() {
         <button className="quiet" disabled={priceUpdate || !data?.holdings.length} onClick={syncPrices}>{priceUpdate ? 'Syncing…' : 'Sync Price'}</button>
       </div></div>
       <div className="stock-header-actions">
-        <button className="primary" onClick={() => setEditor({})}>＋ Add Transaction</button>
+        <FloatingAddButton label="Add Transaction" onClick={() => setEditor({})} />
         {data && !error && (
           <div className="stock-header-controls">
             <div className="stock-views" role="group" aria-label="Stock view">

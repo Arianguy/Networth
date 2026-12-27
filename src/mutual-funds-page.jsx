@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from './api';
+import { FloatingAddButton } from './floating-add-button';
 import { useDialog } from './bank-forms';
 import { DateField } from './date-field';
 import { calendar, daysUntilMaturity, parseDisplayDate, today } from './deposits';
@@ -248,7 +249,7 @@ export function MutualFundsPage() {
       <div className="page-actions">
         <button className="quiet" disabled={!data || syncing} onClick={sync}>{syncing ? 'Syncing…' : 'Sync NAVs'}</button>
         <button className="quiet" disabled={!data} onClick={() => setAdding(true)}>＋ Add Scheme</button>
-        <button className="primary" disabled={!data} onClick={() => setEditor({})}>＋ Add Transaction</button>
+        <FloatingAddButton label="Add Transaction" disabled={!data} onClick={() => setEditor({})} />
       </div>
     </header>
     {error && <div role="alert"><p>{error}</p><button className="quiet" onClick={load}>Try again</button></div>}
