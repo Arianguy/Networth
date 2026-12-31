@@ -9,9 +9,16 @@ export default defineConfig({
     workersDev: true,
     previewUrls: false,
     assets: { runWorkerFirst: true },
+    observability: {
+      enabled: false,
+      headSamplingRate: 1,
+      redactQueryString: false,
+      logs: { enabled: true, headSamplingRate: 1, persist: true, invocationLogs: true },
+      traces: { enabled: false, headSamplingRate: 1, persist: true },
+    },
     env: {
       ASSETS: bindings.assets(),
-      DB: bindings.d1({ id: '4eaf31ae-6e67-4bca-a57c-d034588ea6d5', name: 'networth' }),
+      DB: bindings.d1({ id: '4eaf31ae-6e67-4bca-a57c-d034588ea6d5' }),
     },
   },
 });
