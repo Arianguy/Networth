@@ -233,8 +233,16 @@ dialog select{
   background-repeat:no-repeat}
 .stocks-page{max-width:none;min-width:0;padding-inline:clamp(12px,1.5vw,24px)}
 .stock-views{display:flex;flex-wrap:wrap;gap:6px}
-.stock-views [aria-pressed=true]{background:var(--green);color:white}
+.stock-views [aria-pressed=true],.stock-header-controls .stock-view-icon[aria-pressed=true]{background:var(--green);color:white}
 .stock-display{container-type:inline-size}
+.stock-list-panel{overflow:clip}
+.stock-list-panel>.stock-display>.stock-table{overflow:clip}
+.stock-list-panel>.stock-display>.stock-table>table>thead{
+  position:sticky;
+  top:var(--stock-summary-height,0px);
+  z-index:1;
+  box-shadow:0 1px var(--line);
+}
 .stock-table table{white-space:normal}
 .stock-table th,.stock-table td{padding-inline:6px;overflow-wrap:normal}
 .stock-table .stock-amount,.stock-table .stock-dividend-action{white-space:nowrap}
@@ -244,7 +252,18 @@ dialog select{
 .stock-summary-row>th,.stock-summary-row>th .stock-disclosure{white-space:nowrap}
 .stock-summary-row .stock-sector{display:inline-block;max-inline-size:12ch;overflow-wrap:normal}
 .stock-cards{display:none}
-.stock-sale-lots{margin-top:12px}
+.stock-sale-lots table{white-space:normal}
+.stock-sale-lots :is(th,td){padding:10px 8px;overflow-wrap:anywhere}
+.stock-sale-lot-cards{display:none}
+@media(max-width:600px){
+  .stock-sale-lots table{display:none}
+  .stock-sale-lot-cards{display:grid;gap:8px;padding:8px}
+  .stock-sale-lot-cards article{min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#f5f8f3}
+  .stock-sale-lot-cards h3{margin:0;font-size:.9rem}
+  .stock-sale-lot-cards dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 0;font-size:.85rem}
+  .stock-sale-lot-cards dt{color:var(--muted)}
+  .stock-sale-lot-cards dd{margin:0;font-weight:650;overflow-wrap:anywhere}
+}
 @container (max-width:1050px){
   .stock-table{display:none}
   .stock-cards{display:grid}

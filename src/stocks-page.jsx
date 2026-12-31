@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { FloatingAddButton } from './floating-add-button';
 import { useDialog } from './bank-forms';
@@ -7,7 +7,7 @@ import { ExpandableSearch } from './expandable-search';
 import { calendar, INR, money, minorUnits, parseDisplayDate, today } from './deposits';
 import catalog from './stock-catalog.json';
 import { matchStockDirectory } from './stock-directory';
-import { tradeCharges, tradeEmailAmount, tradeNet, tradeTypes } from './stocks';
+import { stockLedger, tradeCharges, tradeEmailAmount, tradeNet, tradeTypes } from './stocks';
 
 const stockAmount = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const currency = value => value == null ? '—' : <span className="stock-amount">{stockAmount.format(value / 100)}</span>;
@@ -15,8 +15,7 @@ const stockChange = (amount, display = currency(amount)) =>
   <span className={amount > 0 ? 'stock-gain' : amount < 0 ? 'stock-loss' : undefined}>{display}</span>;
 const inputAmount = value => value == null ? '' : (value / 100).toFixed(2);
 
-function StockPicker({ trade, securities, selected }) {
-  const [value, setValue] = useState(trade?.security ?? '');
+function StockPicker({ value, setValue, securities, selected }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const query = value.trim().toUpperCase();
@@ -114,11 +113,17 @@ function BrokerAccountEditor({ close, saved }) {
 }
 
 const brokerLabel = account => account ? account.broker + ' · ' + account.account_reference : '—';
+const unassignedAccount = 'unassigned';
 
-function StockEditor({ editor, securities, accounts, addAccount, close, saved }) {
+function StockEditor({ editor, securities, trades, accounts, addAccount, close, saved }) {
   const dialog = useDialog();
-  const { trade, quote, newSale, saleAccount } = editor;
-  const [accountId, setAccountId] = useState(String(trade?.broker_account_id ?? saleAccount ?? ''));
+  const formRef = useRef(null);
+  const { trade, quote, newSale } = editor;
+  const [accountId, setAccountId] = useState(String(trade?.broker_account_id ?? ''));
+  const [security, setSecurity] = useState(trade?.security ?? newSale ?? '');
+  const initialDate = trade?.trade_date ?? quote?.quote?.quote_date ?? today();
+  const [tradeDate, setTradeDate] = useState(initialDate);
+  const [quantity, setQuantity] = useState(trade ? String(trade.quantity || '') : null);
   const [addingAccount, setAddingAccount] = useState(false);
   const [exchange, setExchange] = useState(trade?.exchange ?? '');
   const [type, setType] = useState(trade?.type ?? (newSale ? 'sell' : 'buy'));
@@ -128,6 +133,24 @@ function StockEditor({ editor, securities, accounts, addAccount, close, saved })
   const [confirmDelete, setConfirmDelete] = useState(false);
   const cashTrade = type === 'buy' || type === 'sell';
   const split = type === 'split';
+  const assistedSale = !trade && !quote && type === 'sell';
+  const availableAccounts = new Map();
+  if (assistedSale && tradeDate && tradeDate <= today()) {
+    const symbol = security.trim().toUpperCase();
+    const eligibleTrades = trades.filter(row => row.security === symbol && row.trade_date <= tradeDate);
+    const byId = new Map(eligibleTrades.map(row => [row.id, row]));
+    const lots = stockLedger(eligibleTrades).holdings[0]?.lots ?? [];
+    for (const lot of lots) {
+      const id = String(byId.get(lot.trade_id).broker_account_id ?? unassignedAccount);
+      availableAccounts.set(id, (availableAccounts.get(id) ?? 0) + lot.quantity);
+    }
+  }
+  const selectedAccount = !assistedSale ? accountId
+    : availableAccounts.size === 1 ? availableAccounts.keys().next().value
+    : availableAccounts.has(accountId) ? accountId : '';
+  const availableShares = availableAccounts.get(selectedAccount);
+  const maxShares = Math.min(availableShares ?? 1_000_000, 1_000_000);
+  const shareValue = quantity ?? (availableShares ? String(maxShares) : '');
   const title = quote ? 'Update market price' : trade ? 'Edit stock transaction' : 'Add stock transaction';
 
   function updateNetAmount(form, tradeType) {
@@ -137,6 +160,17 @@ function StockEditor({ editor, securities, accounts, addAccount, close, saved })
     const amount = tradeNet({ type: tradeType, quantity, price, total_charges: totalCharges });
     setNetAmount(quantity > 0 && price > 0 && Number.isSafeInteger(amount) && amount >= 0 ? inputAmount(amount) : '');
   }
+  useEffect(() => {
+    if (assistedSale) updateNetAmount(formRef.current, 'sell');
+  }, [assistedSale, shareValue]);
+
+  function changeSecurity(value) {
+    if (assistedSale && security.trim().toUpperCase() !== value.trim().toUpperCase()) {
+      setAccountId('');
+      setQuantity(null);
+    }
+    setSecurity(value);
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -145,7 +179,8 @@ function StockEditor({ editor, securities, accounts, addAccount, close, saved })
       ? { security: quote.security, quote_date: parseDisplayDate(form.date), price: minorUnits(form.price, INR) }
       : { security: form.security, type, trade_date: parseDisplayDate(form.date), quantity: Number(form.quantity),
         price: tradeEmailAmount(form.price), total_charges: tradeEmailAmount(form.total_charges), net_amount: tradeEmailAmount(form.net_amount),
-        exchange: form.exchange, broker_account_id: accountId ? Number(accountId) : null, broker: trade?.broker_account_id ? '' : trade?.broker, notes: form.notes,
+        exchange: form.exchange, broker_account_id: selectedAccount && selectedAccount !== unassignedAccount ? Number(selectedAccount) : null,
+        broker: trade?.broker_account_id ? '' : trade?.broker, notes: form.notes,
         split_from: Number(form.split_from), split_to: Number(form.split_to) };
     await mutate(quote || trade ? 'PUT' : 'POST', body);
   }
@@ -163,26 +198,35 @@ function StockEditor({ editor, securities, accounts, addAccount, close, saved })
 
   return <><dialog ref={dialog} aria-labelledby="stock-editor-heading" onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
     <h2 id="stock-editor-heading">{title}</h2>
-    <form onSubmit={submit} onChange={event => {
+    <form ref={formRef} onSubmit={submit} onChange={event => {
       if (!quote && cashTrade && ['quantity', 'price', 'total_charges'].includes(event.target.name)) {
         updateNetAmount(event.currentTarget, type);
       }
     }}>
       <div className="form-grid">
         {quote ? <label>Stock<input value={quote.security} readOnly /></label> : <>
-          <StockPicker trade={trade ?? (newSale ? { security: newSale } : null)} securities={securities} selected={item => { if (item.exchange) setExchange(item.exchange); }} />
+          <StockPicker value={security} setValue={changeSecurity} securities={securities} selected={item => { if (item.exchange) setExchange(item.exchange); }} />
           <label>Transaction type<select value={type} onChange={event => {
             const nextType = event.target.value;
+            if (!trade && (nextType === 'sell' || type === 'sell')) {
+              setAccountId('');
+              setQuantity(null);
+            }
             setType(nextType);
-            if (cashTrade && (nextType === 'buy' || nextType === 'sell')) updateNetAmount(event.target.form, nextType);
+            if ((trade || (type !== 'sell' && nextType !== 'sell')) && cashTrade && (nextType === 'buy' || nextType === 'sell')) updateNetAmount(event.target.form, nextType);
             else setNetAmount('');
           }}>{tradeTypes.map(item => <option key={item} value={item}>{item[0].toUpperCase() + item.slice(1)}</option>)}</select></label>
         </>}
-        <DateField label={quote ? 'Quote date' : 'Trade date'} name="date" defaultValue={trade?.trade_date ?? quote?.quote?.quote_date ?? today()} />
+        <DateField label={quote ? 'Quote date' : 'Trade date'} name="date" defaultValue={initialDate} onDateInput={form => {
+          const date = parseDisplayDate(form.elements.date.value);
+          if (assistedSale && date !== tradeDate) setQuantity(null);
+          setTradeDate(date);
+        }} />
         {!quote && (split ? <>
           <label>Old shares<input name="split_from" type="number" min="1" max="1000" step="1" defaultValue={trade?.split_from || ''} required /></label>
           <label>New shares<input name="split_to" type="number" min="1" max="1000" step="1" defaultValue={trade?.split_to || ''} required /></label>
-        </> : <label>Shares<input name="quantity" type="number" min="1" max="1000000" step="1" defaultValue={trade?.quantity || ''} required /></label>)}
+        </> : <label>Shares<input name="quantity" type="number" min="1" max={maxShares} step="1" value={shareValue}
+          onChange={event => setQuantity(event.currentTarget.value)} disabled={assistedSale && !selectedAccount} required /></label>)}
         {(quote || cashTrade) && <label>Price per share (INR)<input name="price" inputMode="decimal" defaultValue={inputAmount(quote?.quote?.price ?? trade?.price)} required /></label>}
         {!quote && <>
           {cashTrade && <>
@@ -191,11 +235,21 @@ function StockEditor({ editor, securities, accounts, addAccount, close, saved })
           </>}
           <label>Exchange<input name="exchange" maxLength="20" value={exchange} onChange={event => setExchange(event.target.value)} placeholder="NSE or BSE" /></label>
           <div className="bank-picker span">
-            <label>Broker account<select value={accountId} onChange={event => setAccountId(event.target.value)}>
-              <option value="">{trade?.broker && !trade.broker_account_id ? trade.broker + ' (existing trade)' : 'No broker account'}</option>
-              {accounts.map(account => <option key={account.id} value={account.id}>{brokerLabel(account)}</option>)}
+            <label>Broker account<select value={selectedAccount} required={assistedSale} onChange={event => {
+              setAccountId(event.currentTarget.value);
+              if (assistedSale) setQuantity(null);
+            }}>
+              {assistedSale ? <>
+                <option value="" disabled>{availableAccounts.size ? 'Select a broker account' : 'No shares available'}</option>
+                {[...availableAccounts].map(([id, shares]) => <option key={id} value={id}>
+                  {id === unassignedAccount ? 'No broker account' : brokerLabel(accounts.find(account => String(account.id) === id))} · {shares} shares
+                </option>)}
+              </> : <>
+                <option value="">{trade?.broker && !trade.broker_account_id ? trade.broker + ' (existing trade)' : 'No broker account'}</option>
+                {accounts.map(account => <option key={account.id} value={account.id}>{brokerLabel(account)}</option>)}
+              </>}
             </select></label>
-            <button className="quiet" type="button" disabled={busy} onClick={() => setAddingAccount(true)}>＋ Add Account</button>
+            {!assistedSale && <button className="quiet" type="button" disabled={busy} onClick={() => setAddingAccount(true)}>＋ Add Account</button>}
           </div>
           <label className="span">Notes<textarea name="notes" maxLength="1000" rows="2" defaultValue={trade?.notes} /></label>
         </>}
@@ -206,7 +260,7 @@ function StockEditor({ editor, securities, accounts, addAccount, close, saved })
       <div className="dialog-actions">
         {trade && <button className="danger" type="button" disabled={busy} onClick={() => confirmDelete ? mutate('DELETE') : setConfirmDelete(true)}>{confirmDelete ? 'Confirm deletion' : 'Delete transaction'}</button>}
         <button className="quiet" type="button" onClick={close} disabled={busy}>Cancel</button>
-        <button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+        <button className="primary" disabled={busy || (assistedSale && !selectedAccount)}>{busy ? 'Saving…' : 'Save'}</button>
       </div>
     </form>
   </dialog>
@@ -332,26 +386,35 @@ function DividendDetails({ stock, close, updated }) {
   </dialog>;
 }
 
-function SaleLots({ sale, close }) {
-  const dialog = useDialog();
-  return <dialog ref={dialog} aria-labelledby="sale-lots-title" onCancel={event => { event.preventDefault(); close(); }}>
-    <h2 id="sale-lots-title">{sale.security} · Sale on {calendar(sale.trade_date)}</h2>
-    <div className="table-scroll stock-sale-lots"><table>
-      <thead><tr><th>Acquired</th><th>Shares</th><th>Cost basis</th><th>Net proceeds</th><th>Realised P&amp;L</th></tr></thead>
-      <tbody>{sale.allocations.map(lot => <tr key={lot.acquisition_id}><th scope="row">{calendar(lot.acquisition_date)}</th><td>{lot.quantity}</td><td>{currency(lot.cost)}</td><td>{currency(lot.proceeds)}</td><td>{stockChange(lot.realised)}</td></tr>)}</tbody>
-    </table></div>
-    <div className="dialog-actions"><button className="quiet" onClick={close}>Close</button></div>
-  </dialog>;
+function SaleLots({ sale }) {
+  const columns = ['Shares', 'Cost basis', 'Net proceeds', 'Realised P&L'];
+  const values = lot => [lot.quantity, currency(lot.cost), currency(lot.proceeds), stockChange(lot.realised)];
+  return <section className="stock-lot-details stock-sale-lots" aria-label={`Matched lots for ${sale.security} sale on ${calendar(sale.trade_date)}`}>
+    <table>
+      <thead><tr><th scope="col">Acquired</th>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
+      <tbody>{sale.allocations.map(lot => <tr key={lot.acquisition_id}>
+        <th scope="row">{calendar(lot.acquisition_date)}</th>
+        {values(lot).map((value, index) => <td key={columns[index]}>{value}</td>)}
+      </tr>)}</tbody>
+    </table>
+    <div className="stock-sale-lot-cards">{sale.allocations.map(lot => <article key={lot.acquisition_id}>
+      <h3>Acquired {calendar(lot.acquisition_date)}</h3>
+      <dl>{values(lot).map((value, index) => <div key={columns[index]}><dt>{columns[index]}</dt><dd>{value}</dd></div>)}</dl>
+    </article>)}</div>
+  </section>;
 }
 
 export function StocksPage() {
+  const summaryRef = useRef(null);
+  const listRef = useRef(null);
   const [data, setData] = useState(null);
   const [accounts, setAccounts] = useState([]);
   const [error, setError] = useState('');
-  const [view, setView] = useState('Holdings');
+  const [showArchived, setShowArchived] = useState(false);
+  const [showTransactions, setShowTransactions] = useState(false);
   const [search, setSearch] = useState('');
   const [editor, setEditor] = useState(null);
-  const [sale, setSale] = useState(null);
+  const [expandedSaleId, setExpandedSaleId] = useState(null);
   const [dividendStock, setDividendStock] = useState(null);
   const [expanded, setExpanded] = useState(new Set());
   const [priceUpdate, setPriceUpdate] = useState(false);
@@ -365,6 +428,18 @@ export function StocksPage() {
     } catch (err) { setError(err.message); }
   }
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    const summary = summaryRef.current;
+    const list = listRef.current;
+    if (!summary || !list) return;
+    const updateHeaderOffset = () => {
+      list.style.setProperty('--stock-summary-height', summary.getBoundingClientRect().height + 'px');
+    };
+    updateHeaderOffset();
+    const observer = new ResizeObserver(updateHeaderOffset);
+    observer.observe(summary);
+    return () => observer.disconnect();
+  }, [data, error]);
   const filter = rows => rows.filter(row => row.security.includes(search.trim().toUpperCase()));
   async function syncPrices() {
     const holdings = data.holdings;
@@ -424,6 +499,9 @@ export function StocksPage() {
       return next;
     });
   }
+  function toggleSale(id) {
+    setExpandedSaleId(previous => previous === id ? null : id);
+  }
   const holdings = data?.holdings ?? [];
   const portfolioValue = holdings.every(row => row.value !== null)
     ? holdings.reduce((sum, row) => sum + row.value, 0) : null;
@@ -447,20 +525,25 @@ export function StocksPage() {
         <FloatingAddButton label="Add Transaction" onClick={() => setEditor({})} />
         {data && !error && (
           <div className="stock-header-controls">
-            <div className="stock-views" role="group" aria-label="Stock view">
-              {[['Holdings', '▥'], ['Sold History', '◷'], ['Transactions', '☷']].map(([item, icon]) =>
-                <button type="button" className="quiet stock-view-icon" key={item} aria-label={item}
-                  aria-pressed={view === item} onClick={() => setView(item)}>
-                  <span aria-hidden="true">{icon}</span>
-                  <span className="stock-view-tooltip" aria-hidden="true">{item}</span>
-                </button>)}
-            </div>
+            <label className="archive-switch">
+              <span className={!showTransactions && !showArchived ? 'current-view' : undefined} aria-hidden="true">Active</span>
+              <input type="checkbox" role="switch" aria-label="Show archived stock sales" checked={showArchived} onChange={event => {
+                setShowArchived(event.currentTarget.checked);
+                setShowTransactions(false);
+              }} />
+              <span className={!showTransactions && showArchived ? 'current-view' : undefined} aria-hidden="true">Archived</span>
+            </label>
+            <button type="button" className="quiet stock-view-icon" aria-label="Transactions"
+              aria-pressed={showTransactions} onClick={() => setShowTransactions(previous => !previous)}>
+              <span aria-hidden="true">☷</span>
+              <span className="stock-view-tooltip" aria-hidden="true">Transactions</span>
+            </button>
             <ExpandableSearch query={search} setQuery={setSearch} label="Search stocks" placeholder="Search symbol or ISIN" />
           </div>
         )}
       </div>
     </header>
-    {data && !error && <section className="dashboard-card stock-portfolio-summary" aria-label="Stock portfolio summary">
+    {data && !error && <section ref={summaryRef} className="dashboard-card stock-portfolio-summary" aria-label="Stock portfolio summary">
       <dl>
         <div><dt>Total investment</dt><dd>{summaryAmount(invested)}</dd></div>
         <div><dt>Current value</dt><dd>{summaryAmount(portfolioValue)}</dd></div>
@@ -468,20 +551,17 @@ export function StocksPage() {
         <div><dt>Total P&L</dt><dd>{profitMetric(totalProfit, invested)}</dd></div>
       </dl>
     </section>}
-    {error ? <div className="panel empty"><p role="alert">{error}</p><button className="quiet" onClick={load}>Try again</button></div> : !data ? <p role="status">Loading stocks…</p> : <section className="panel">
+    {error ? <div className="panel empty"><p role="alert">{error}</p><button className="quiet" onClick={load}>Try again</button></div> : !data ? <p role="status">Loading stocks…</p> : <section ref={listRef} className="panel stock-list-panel">
       {priceNotice && <div className="stock-quote-notice">
         <p role={priceNotice.failed.length ? 'alert' : 'status'}>{priceNotice.message}</p>
         {priceNotice.failed.map(row => <button key={row.security} className="quiet" onClick={() => setEditor({ quote: row })}>Enter {row.security} price manually</button>)}
       </div>}
-      {view === 'Holdings' && <StockList toggle={row => toggleHolding(row.security)} columns={holdingsColumns}
+      {!showTransactions && !showArchived && <StockList toggle={row => toggleHolding(row.security)} columns={holdingsColumns}
         rows={filter(holdings)} empty="No open holdings match this view."
         render={row => {
           const isExpanded = expanded.has(row.security);
           const info = catalog.find(item => item.symbol === row.security);
           const quote = row.quote;
-          const lotIds = new Set(row.lots.map(lot => lot.trade_id));
-          const heldAccounts = new Set(data.trades.filter(trade => lotIds.has(trade.id)).map(trade => trade.broker_account_id));
-          const saleAccount = heldAccounts.size === 1 ? [...heldAccounts][0] : null;
           const dayChange = quote?.previous_close ? quote.price - quote.previous_close : null;
           return {
             key: row.security,
@@ -500,27 +580,38 @@ export function StocksPage() {
               dayChange === null ? '—' : <>{stockChange(dayChange)}<small className="reference">{stockChange(dayChange, percentage(dayChange, quote.previous_close))}</small></>],
             expanded: isExpanded,
             details: isExpanded && <HoldingLots holding={row} trades={data.trades} accounts={accounts} edit={edit} />,
-            action: <button className="quiet stock-sell-action" onClick={() => setEditor({ newSale: row.security, saleAccount })}>Sell</button>,
+            action: <button className="quiet stock-sell-action" onClick={() => setEditor({ newSale: row.security })}>Sell</button>,
           };
         }} />}
-      {view === 'Sold History' && <StockList columns={['Stock', 'Sale date', 'Shares sold', 'Net proceeds', 'FIFO cost', 'Realised P&L']}
+      {!showTransactions && showArchived && <StockList toggle={row => toggleSale(row.id)} columns={['Stock', 'Sale date', 'Shares sold', 'Net proceeds', 'FIFO cost', 'Realised P&L']}
         rows={filter(data.sales)} empty="No sales match this view."
-        render={row => ({ key: row.id, name: row.security, values: [calendar(row.trade_date), row.quantity, currency(row.proceeds), currency(row.cost), stockChange(row.realised)],
-          action: <div className="stock-sale-actions">
-            <button className="quiet" onClick={() => setSale(row)}>Matched lots</button>
-            <button className="quiet" onClick={() => setDividendStock({ security: row.security, until: row.trade_date })}>Dividends</button>
-          </div> })} />}
-      {view === 'Transactions' && <StockList columns={['Stock', 'Trade date', 'Type', 'Shares or ratio', 'Price', 'Total charges', 'Net amount', 'Broker account']}
+        render={row => {
+          const isExpanded = expandedSaleId === row.id;
+          return {
+            key: row.id,
+            name: <button type="button" className="stock-disclosure" aria-expanded={isExpanded} onClick={() => toggleSale(row.id)}>
+              <span aria-hidden="true">{isExpanded ? '▾' : '▸'}</span>{row.security}
+            </button>,
+            values: [calendar(row.trade_date), row.quantity, currency(row.proceeds), currency(row.cost), stockChange(row.realised)],
+            expanded: isExpanded,
+            details: isExpanded && <SaleLots sale={row} />,
+            action: <div className="stock-sale-actions">
+              <button type="button" className="quiet" aria-expanded={isExpanded} onClick={() => toggleSale(row.id)}>Matched lots</button>
+              <button className="quiet" onClick={() => setDividendStock({ security: row.security, until: row.trade_date })}>Dividends</button>
+              {edit(row)}
+            </div>,
+          };
+        }} />}
+      {showTransactions && <StockList columns={['Stock', 'Trade date', 'Type', 'Shares or ratio', 'Price', 'Total charges', 'Net amount', 'Broker account']}
         rows={filter(data.trades)} empty="No transactions match this view."
         render={row => ({ key: row.id, name: row.security, values: [calendar(row.trade_date), row.type, row.type === 'split' ? row.split_to + ':' + row.split_from : row.quantity,
           currency(row.price), currency(tradeCharges(row)), currency(tradeNet(row)),
           row.broker_account_id ? brokerLabel(accounts.find(account => account.id === row.broker_account_id)) : row.broker || '—'],  action: edit(row) })} />}
     </section>}
-    {editor && <StockEditor editor={editor} accounts={accounts} addAccount={account => setAccounts(previous => [...previous.filter(item => item.id !== account.id), account])} securities={[...new Set((data?.trades ?? []).map(row => row.security))].sort()}
+    {editor && <StockEditor editor={editor} accounts={accounts} trades={data?.trades ?? []} addAccount={account => setAccounts(previous => [...previous.filter(item => item.id !== account.id), account])} securities={[...new Set((data?.trades ?? []).map(row => row.security))].sort()}
       close={() => setEditor(null)} saved={() => { setEditor(null); setPriceNotice(null); load(); }} />}
     {dividendStock && <DividendDetails stock={dividendStock} close={() => setDividendStock(null)} updated={(security, total) => {
       setData(previous => ({ ...previous, dividends: { ...previous.dividends, [security]: total } }));
     }} />}
-    {sale && <SaleLots sale={sale} close={() => setSale(null)} />}
   </>;
 }
