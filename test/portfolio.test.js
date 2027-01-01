@@ -355,6 +355,7 @@ test('dividend sync stores ex-dates once and estimates entitlement across buys a
     assert.equal((await send('/trades', 'POST', { ...buy, trade_date: '2024-07-01', type: 'sell', quantity: 8, net_amount: 80000 })).status, 201);
 
     const upstream = t.mock.method(globalThis, 'fetch', async url => {
+      if (url.hostname === 'www.nseindia.com') return new Response(null, { status: 503 });
       assert.equal(url.searchParams.get('events'), 'div');
       assert.equal(url.pathname.endsWith('/EXAMPLE.NS'), true);
       const dates = ['2024-03-01', '2024-04-01', '2024-06-01', '2024-08-01'];
@@ -362,7 +363,11 @@ test('dividend sync stores ex-dates once and estimates entitlement across buys a
       return Response.json({ chart: { result: [{ meta: { symbol: 'EXAMPLE.NS', currency: 'INR' }, events: { dividends } }] } });
     });
     const path = '/dividends?security=EXAMPLE';
-    assert.equal((await send(path, 'POST')).status, 200);
+    const firstSync = await send(path, 'POST');
+    assert.equal(firstSync.status, 200);
+    assert.equal((await firstSync.json()).source, 'yahoo');
+    assert.deepEqual(upstream.mock.calls.slice(0, 2).map(call => call.arguments[0].hostname),
+      ['www.nseindia.com', 'query1.finance.yahoo.com']);
     assert.equal((await send(path, 'POST')).status, 200);
     const { history } = await (await send(path)).json();
     assert.deepEqual(history.map(row => [row.ex_date, row.shares, row.gross]), [
@@ -390,6 +395,7 @@ test('dividend sync stores ex-dates once and estimates entitlement across buys a
     });
     const fallback = await send(path, 'POST');
     assert.equal(fallback.status, 200);
+    assert.equal(upstream.mock.calls.at(-1).arguments[0].hostname, 'www.nseindia.com');
     const synced = await fallback.json();
     assert.equal(synced.source, 'nse');
     assert.deepEqual(synced.history.find(row => row.ex_date === '2024-06-15'), {

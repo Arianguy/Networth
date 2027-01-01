@@ -67,19 +67,22 @@ async function stockDividendsApi(request, db, url) {
     const from = trades[0].trade_date;
     const through = today();
     const exchange = [...trades].reverse().find(trade => ['BSE', 'NSE'].includes(trade.exchange))?.exchange ?? 'NSE';
-    let events;
-    try {
-      events = await requestStockDividends(security, exchange, from, through);
-    } catch (error) {
-      if (!(error instanceof QuoteRateLimitError)) throw error;
-      const listings = stockCatalog.filter(item => item.symbol === security);
-      const dualListing = listings.some(nse => nse.exchange === 'NSE' &&
-        listings.some(bse => bse.exchange === 'BSE' && bse.name === nse.name));
-      events = exchange === 'NSE' || dualListing ? await requestNseDividends(security, from, through) : null;
-      if (events === null) return json({ error: 'Yahoo Finance rate limited the sync and NSE dividend history was unavailable. Saved history is still available.' }, 429);
+    const listings = stockCatalog.filter(item => item.symbol === security);
+    const dualListing = listings.some(nse => nse.exchange === 'NSE' &&
+      listings.some(bse => bse.exchange === 'BSE' && bse.name === nse.name));
+    let events = exchange === 'NSE' || dualListing ? await requestNseDividends(security, from, through) : null;
+    if (events !== null) {
       source = 'nse';
+    } else {
+      try {
+        events = await requestStockDividends(security, exchange, from, through);
+      } catch (error) {
+        if (!(error instanceof QuoteRateLimitError)) throw error;
+        return json({ error: 'NSE dividend history was unavailable and Yahoo Finance rate limited the sync. Saved history is still available.' }, 429);
+      }
+      source = 'yahoo';
     }
-    if (events === null) return json({ error: 'Yahoo Finance did not return dividend history. Saved history is still available.' }, 502);
+    if (events === null) return json({ error: 'Dividend history was unavailable from NSE and Yahoo Finance. Saved history is still available.' }, 502);
     await db.prepare(`INSERT INTO stock_dividend_events (security, ex_date, amount_micros)
       SELECT ?, json_extract(value, '$.ex_date'), json_extract(value, '$.amount_micros') FROM json_each(?) WHERE 1
       ON CONFLICT(security, ex_date) DO UPDATE SET amount_micros = excluded.amount_micros`).bind(security, JSON.stringify(events)).run();

@@ -324,12 +324,15 @@ function HoldingLots({ holding, trades, accounts, edit }) {
   </section>;
 }
 
-function DividendDetails({ stock, close, updated }) {
+const dividendEndpoint = security => '/api/stocks/dividends?security=' + encodeURIComponent(security);
+const grossDividends = history => history.reduce((sum, row) => sum + row.gross, 0);
+
+function DividendDetails({ stock, close, updated, bulkSyncing }) {
   const dialog = useDialog();
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
-  const endpoint = '/api/stocks/dividends?security=' + encodeURIComponent(stock.security);
+  const endpoint = dividendEndpoint(stock.security);
   useEffect(() => {
     let current = true;
     async function load() {
@@ -344,14 +347,14 @@ function DividendDetails({ stock, close, updated }) {
     }
     load();
     return () => { current = false; };
-  }, [endpoint]);
+  }, [endpoint, bulkSyncing]);
   async function sync() {
     setBusy(true);
     setError('');
     try {
       const result = await api(endpoint, 'POST');
       setData(result);
-      updated(stock.security, result.history.reduce((sum, row) => sum + row.gross, 0));
+      updated(stock.security, grossDividends(result.history));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -383,7 +386,7 @@ function DividendDetails({ stock, close, updated }) {
     </> : data && <p className="stock-dividend-note">{data.sync ? 'No eligible dividends in the synced history.' : 'Sync dividends to load the stock’s history.'}</p>}
     <div className="dialog-actions">
       <button className="quiet" onClick={close} disabled={busy}>Close</button>
-      <button className="primary" onClick={sync} disabled={busy}>{busy ? 'Loading…' : 'Sync Dividends'}</button>
+      <button className="primary" onClick={sync} disabled={busy || bulkSyncing}>{bulkSyncing ? 'Syncing all holdings…' : busy ? 'Loading…' : 'Sync Dividends'}</button>
     </div>
   </dialog>;
 }
@@ -421,6 +424,8 @@ export function StocksPage() {
   const [expanded, setExpanded] = useState(new Set());
   const [priceUpdate, setPriceUpdate] = useState(false);
   const [priceNotice, setPriceNotice] = useState(null);
+  const [dividendProgress, setDividendProgress] = useState(null);
+  const [dividendNotice, setDividendNotice] = useState(null);
   async function load() {
     setError('');
     try {
@@ -443,6 +448,28 @@ export function StocksPage() {
     return () => observer.disconnect();
   }, [data, error]);
   const filter = rows => rows.filter(row => row.security.includes(search.trim().toUpperCase()));
+  async function syncDividends() {
+    const securities = data.holdings.map(row => row.security);
+    setDividendProgress({ done: 0, total: securities.length });
+    setDividendNotice(null);
+    const failed = [];
+    try {
+      for (const [index, security] of securities.entries()) {
+        try {
+          const result = await api(dividendEndpoint(security), 'POST');
+          setData(previous => ({
+            ...previous, dividends: { ...previous.dividends, [security]: grossDividends(result.history) },
+          }));
+        } catch {
+          failed.push(security);
+        }
+        setDividendProgress({ done: index + 1, total: securities.length });
+      }
+      setDividendNotice({ synced: securities.length - failed.length, total: securities.length, failed });
+    } finally {
+      setDividendProgress(null);
+    }
+  }
   async function syncPrices() {
     const holdings = data.holdings;
     setPriceUpdate(true);
@@ -522,6 +549,9 @@ export function StocksPage() {
     <header className="page-head">
       <div><div className="eyebrow">Personal portfolio</div><div className="stock-card-heading"><h1>Stocks</h1>
         <button className="quiet" disabled={priceUpdate || !data?.holdings.length} onClick={syncPrices}>{priceUpdate ? 'Syncing…' : 'Sync Price'}</button>
+        <button type="button" className="quiet" disabled={!!dividendProgress || !data?.holdings.length} onClick={syncDividends}>
+          {dividendProgress ? `Syncing dividends ${dividendProgress.done}/${dividendProgress.total}` : 'Sync Dividend'}
+        </button>
       </div></div>
       <div className="stock-header-actions">
         <FloatingAddButton label="Add Transaction" onClick={() => setEditor({})} />
@@ -557,6 +587,10 @@ export function StocksPage() {
       {priceNotice && <div className="stock-quote-notice">
         <p role={priceNotice.failed.length ? 'alert' : 'status'}>{priceNotice.message}</p>
         {priceNotice.failed.map(row => <button key={row.security} className="quiet" onClick={() => setEditor({ quote: row })}>Enter {row.security} price manually</button>)}
+      </div>}
+      {dividendNotice && <div className="stock-quote-notice" role="status">
+        <p>Synced dividends for {dividendNotice.synced} of {dividendNotice.total} holdings.
+          {dividendNotice.failed.length > 0 && ` Could not sync ${dividendNotice.failed.join(', ')}. Any saved history was kept.`}</p>
       </div>}
       {!showTransactions && !showArchived && <StockList toggle={row => toggleHolding(row.security)} columns={holdingsColumns}
         rows={filter(holdings)} empty="No open holdings match this view."
@@ -612,7 +646,7 @@ export function StocksPage() {
     </section>}
     {editor && <StockEditor editor={editor} accounts={accounts} trades={data?.trades ?? []} addAccount={account => setAccounts(previous => [...previous.filter(item => item.id !== account.id), account])} securities={[...new Set((data?.trades ?? []).map(row => row.security))].sort()}
       close={() => setEditor(null)} saved={() => { setEditor(null); setPriceNotice(null); load(); }} />}
-    {dividendStock && <DividendDetails stock={dividendStock} close={() => setDividendStock(null)} updated={(security, total) => {
+    {dividendStock && <DividendDetails stock={dividendStock} bulkSyncing={!!dividendProgress} close={() => setDividendStock(null)} updated={(security, total) => {
       setData(previous => ({ ...previous, dividends: { ...previous.dividends, [security]: total } }));
     }} />}
   </>;
