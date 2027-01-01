@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { calendar, INR, minorUnits, money, today } from './deposits';
-import { financialYear, financialYearLabel, firstTaxReportYear, fixedDepositInterest, equityGains, estimatePortfolioTax, newRegimeSlabs, taxRateYear } from './income-tax';
+import { financialYear, financialYearLabel, firstTaxReportYear, summarizeFixedDepositInterest, equityGains, estimatePortfolioTax, newRegimeSlabs, taxRateYear } from './income-tax';
 
 const displayMoney = amount => money(amount, INR);
 const slabMoney = new Intl.NumberFormat('en-IN', { style: 'currency', currency: INR, maximumFractionDigits: 0 });
@@ -17,15 +17,7 @@ export function IncomeTaxPage({ deposits, loading, error, retry, stocks, funds }
   const lastYear = inrDeposits.reduce((latest, deposit) => Math.max(latest, financialYear(deposit.matures)),
     Math.max(firstTaxReportYear, financialYear(today())));
   const years = Array.from({ length: lastYear - firstTaxReportYear + 1 }, (_, index) => firstTaxReportYear + index);
-  const byBank = new Map();
-  let unavailable = 0;
-  for (const deposit of inrDeposits) {
-    if (deposit.matures <= `${year}-04-01` || deposit.opened >= `${year + 1}-04-01`) continue;
-    const interest = fixedDepositInterest(deposit, year);
-    if (interest == null) unavailable++;
-    else if (interest !== 0) byBank.set(deposit.institution, (byBank.get(deposit.institution) ?? 0) + interest);
-  }
-  const total = [...byBank.values()].reduce((sum, amount) => sum + amount, 0);
+  const { byBank, total, unavailable } = summarizeFixedDepositInterest(inrDeposits, year);
 
   const stockGains = equityGains(stocks.data?.sales ?? [], year);
   const fundGains = equityGains(funds.data?.sales ?? [], year, true);

@@ -1,4 +1,4 @@
-import { depositTerms } from './deposits.js';
+import { depositTerms, INR } from './deposits.js';
 
 const day = 86_400_000;
 export const firstTaxReportYear = 2026;
@@ -20,6 +20,24 @@ export function fixedDepositInterest(deposit, year) {
   // Round cumulative allocations in paise so adjacent years reconcile to the total.
   const allocated = boundary => Math.round(interest * (elapsed(boundary) / days));
   return allocated(`${year + 1}-04-01`) - allocated(`${year}-04-01`);
+}
+
+export function summarizeFixedDepositInterest(deposits, year) {
+  const byBank = new Map();
+  let total = 0;
+  let unavailable = 0;
+  for (const deposit of deposits) {
+    if (deposit.currency !== INR || deposit.matures <= `${year}-04-01` ||
+      deposit.opened >= `${year + 1}-04-01`) continue;
+    const interest = fixedDepositInterest(deposit, year);
+    if (interest == null) {
+      unavailable++;
+    } else if (interest !== 0) {
+      total += interest;
+      byBank.set(deposit.institution, (byBank.get(deposit.institution) ?? 0) + interest);
+    }
+  }
+  return { byBank, total, unavailable };
 }
 
 // Tax Year 2026–27, default regime. All monetary inputs are in paise.

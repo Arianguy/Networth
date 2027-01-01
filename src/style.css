@@ -494,8 +494,8 @@ dialog select{
 .flow-list h2{display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between}
 .flow-late{background:linear-gradient(#fff7e8,#fff 95px);border-color:#efce99}
 .flow-late h2 span{color:#985318}
-.flow-row{display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center;gap:6px;padding:10px 0;border-top:1px solid var(--line);font-size:.85rem;overflow-wrap:anywhere}
-.flow-row>:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.flow-row{display:grid;grid-template-columns:minmax(0,.85fr) repeat(3,minmax(0,1fr));align-items:center;gap:6px;padding:10px 0;border-top:1px solid var(--line);font-size:.85rem;overflow-wrap:anywhere}
+.flow-row>:nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums}
 .flow-head,.flow-row small{color:var(--muted);font-weight:400;font-size:.78rem}
 .flow-row small{display:block}
 .flow-chart-period{margin:18px 0 0;color:var(--muted);font-size:.85rem}

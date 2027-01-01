@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { bankKey, calendar, depositTerms } from './deposits';
+import { bankKey, calendar, depositTerms, INR, money } from './deposits';
 import { cashFlow } from './cash-flow';
+import { summarizeFixedDepositInterest } from './income-tax';
 
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const amount = value => value == null ? '—' : rupees.format(value / 100);
@@ -18,12 +19,12 @@ function Maturities({ title, rows, total, colors, overdue }) {
   return <section className={'dashboard-card flow-list' + (overdue ? ' flow-late' : '')}>
     <h2>{title} <span>{amount(total)}</span></h2>
     {rows.length ? <>
-      <div className="flow-row flow-head"><span>Bank</span><span>Maturity date</span><span>Amount</span></div>
+      <div className="flow-row flow-head"><span>Bank</span><span>Maturity date</span><span>Principal</span><span>Maturity amount</span></div>
       {rows.map(row => <div className="flow-row" key={row.id}>
         <strong><i style={{background: colors.get(bankKey(row.institution))}} />{row.institution}
           {row.account_reference && <small>•••• {row.account_reference.slice(-4)}</small>}
         </strong>
-        <span>{calendar(row.matures)}</span><strong>{amount(row.payout)}</strong>
+        <span>{calendar(row.matures)}</span><strong>{amount(row.principal)}</strong><strong>{amount(row.payout)}</strong>
       </div>)}
     </> : <p>No maturities this month.</p>}
   </section>;
@@ -34,6 +35,7 @@ export function CashFlowPage({ deposits, date }) {
   const [periodIndex, setPeriodIndex] = useState(0);
   const period = periods[periodIndex];
   const rolling = period.id === 'rolling';
+  const showFinancialYearInterest = period.id === 'financial';
   const { months, banks, due, next30, next90, late, overdue, missing } = cashFlow(deposits, date, monthCount, period.id);
   const [selected, select] = useState(null);
   const current = months.find(m => m.key === selected) ?? months.find(m => m.rows.length) ?? months[0];
@@ -55,6 +57,7 @@ export function CashFlowPage({ deposits, date }) {
       total: chartMonths.reduce((sum, month) => sum + month.total, 0),
       interest: chartMonths.flatMap(month => month.rows)
         .reduce((sum, deposit) => sum + (depositTerms(deposit).interest ?? 0), 0),
+      financialYearInterest: showFinancialYearInterest ? summarizeFixedDepositInterest(deposits, start.year).total : 0,
     };
   });
   const yearLabel = period.id === 'financial'
@@ -115,17 +118,23 @@ export function CashFlowPage({ deposits, date }) {
         <section className="dashboard-card flow-period-totals">
           <h2>Maturity totals by period</h2>
           <table aria-label="Maturity totals by period">
-            <thead><tr><th scope="col">Period</th><th scope="col">Maturity amount</th><th scope="col">Interest</th></tr></thead>
+            <thead><tr>
+              <th scope="col">Period</th><th scope="col">Maturity amount</th><th scope="col">Interest at maturity</th>
+              {showFinancialYearInterest && <th scope="col">Estimated FY interest</th>}
+            </tr></thead>
             <tbody>
               {chartPeriods.map(period => <tr key={period.key}>
                 <th scope="row">{period.label}</th><td>{amount(period.total)}</td><td>{amount(period.interest)}</td>
+                {showFinancialYearInterest && <td>{money(period.financialYearInterest, INR)}</td>}
               </tr>)}
             </tbody>
             {chartPeriods.length > 1 && <tfoot><tr>
               <th scope="row">Total</th><td>{amount(due)}</td>
               <td>{amount(chartPeriods.reduce((sum, period) => sum + period.interest, 0))}</td>
+              {showFinancialYearInterest && <td>{money(chartPeriods.reduce((sum, period) => sum + period.financialYearInterest, 0), INR)}</td>}
             </tr></tfoot>}
           </table>
+          {showFinancialYearInterest && <p>Estimated FY interest is allocated by day and matches the Income Tax page for the same financial year.</p>}
         </section>
         {overdue.length > 0 && <Maturities title="Overdue deposits" rows={overdue} total={late} colors={colors} overdue/>}
       </div>
