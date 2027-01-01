@@ -389,8 +389,8 @@ test('dividend sync stores ex-dates once and estimates entitlement across buys a
       assert.equal(url.searchParams.get('from_date'), '01-01-2024');
       return Response.json([
         { symbol: 'EXAMPLE', exDate: '01-Apr-2024', subject: 'Interim Dividend - Rs 1.25/- Per Share' },
-        { symbol: 'EXAMPLE', exDate: '15-Jun-2024', subject: 'Dividend - Rs 2.50 Per Share' },
-        { symbol: 'EXAMPLE', exDate: '15-Jun-2024', subject: 'Dividend - Rs 2.50 Per Share' },
+        { symbol: 'EXAMPLE', exDate: '15-Jun-2024', subject: 'Dividend - Re 0.50 Per Share' },
+        { symbol: 'EXAMPLE', exDate: '15-Jun-2024', subject: 'Dividend - Re 0.50 Per Share' },
       ]);
     });
     const fallback = await send(path, 'POST');
@@ -399,7 +399,7 @@ test('dividend sync stores ex-dates once and estimates entitlement across buys a
     const synced = await fallback.json();
     assert.equal(synced.source, 'nse');
     assert.deepEqual(synced.history.find(row => row.ex_date === '2024-06-15'), {
-      ex_date: '2024-06-15', amount_micros: 2_500_000, shares: 8, gross: 2_000,
+      ex_date: '2024-06-15', amount_micros: 500_000, shares: 8, gross: 400,
     });
     assert.equal(synced.history.length, 4);
 

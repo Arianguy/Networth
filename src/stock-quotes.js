@@ -136,7 +136,7 @@ export async function requestNseDividends(security, fromDate, throughDate, fetch
       const day = new Date(exDate + 'T00:00:00Z');
       if (!Number.isFinite(+day) || day.toISOString().slice(0, 10) !== exDate) return null;
       if (exDate < fromDate || exDate > throughDate) continue;
-      const amounts = [...action.subject.matchAll(/(?:\bRs\.?\s*|₹\s*)(\d+(?:\.\d{1,6})?)\s*(?:\/-\s*)?(?:\(\s*\d+(?:\.\d+)?\s*%\s*\)\s*)?per\s+(?:equity\s+)?share\b/gi)];
+      const amounts = [...action.subject.matchAll(/(?:\bR[se]\.?\s*|₹\s*)(\d+(?:\.\d{1,6})?)\s*(?:\/-\s*)?(?:\(\s*\d+(?:\.\d+)?\s*%\s*\)\s*)?per\s+(?:equity\s+)?share\b/gi)];
       if (amounts.length !== 1 || (action.subject.match(/\bdividend\b/gi)?.length ?? 0) > 1) return null;
       const amount = Math.round(Number(amounts[0][1]) * 1_000_000);
       if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1_000_000_000_000) return null;
