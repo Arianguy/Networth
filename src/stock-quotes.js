@@ -111,3 +111,40 @@ export async function requestStockDividends(security, exchange, fromDate, throug
   }
   return null;
 }
+
+const exchangeMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export async function requestNseDividends(security, fromDate, throughDate, fetchActions = fetch) {
+  const exchangeDate = date => date.split('-').reverse().join('-');
+  const url = new URL('https://www.nseindia.com/api/corporates-corporateActions');
+  url.search = new URLSearchParams({
+    index: 'equities', symbol: security, from_date: exchangeDate(fromDate), to_date: exchangeDate(throughDate),
+  });
+  try {
+    const response = await fetchActions(url, { signal: AbortSignal.timeout(8000), headers: { Accept: 'application/json' } });
+    if (!response.ok) return null;
+    const actions = await response.json();
+    if (!Array.isArray(actions)) return null;
+    const dividends = new Map();
+    for (const action of actions) {
+      if (action?.symbol !== security || typeof action.subject !== 'string') return null;
+      if (!/\bdividend\b/i.test(action.subject)) continue;
+      const date = /^(\d{2})-([A-Za-z]{3})-(\d{4})$/.exec(action.exDate);
+      const month = date ? exchangeMonths.indexOf(date[2]) + 1 : 0;
+      if (!month) return null;
+      const exDate = `${date[3]}-${String(month).padStart(2, '0')}-${date[1]}`;
+      const day = new Date(exDate + 'T00:00:00Z');
+      if (!Number.isFinite(+day) || day.toISOString().slice(0, 10) !== exDate) return null;
+      if (exDate < fromDate || exDate > throughDate) continue;
+      const amounts = [...action.subject.matchAll(/(?:\bRs\.?\s*|₹\s*)(\d+(?:\.\d{1,6})?)\s*(?:\/-\s*)?(?:\(\s*\d+(?:\.\d+)?\s*%\s*\)\s*)?per\s+(?:equity\s+)?share\b/gi)];
+      if (amounts.length !== 1 || (action.subject.match(/\bdividend\b/gi)?.length ?? 0) > 1) return null;
+      const amount = Math.round(Number(amounts[0][1]) * 1_000_000);
+      if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1_000_000_000_000) return null;
+      if (dividends.has(exDate) && dividends.get(exDate) !== amount) return null;
+      dividends.set(exDate, amount);
+    }
+    return [...dividends].map(([ex_date, amount_micros]) => ({ ex_date, amount_micros }));
+  } catch {
+    return null;
+  }
+}

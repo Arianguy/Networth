@@ -366,7 +366,9 @@ function DividendDetails({ stock, close, updated }) {
     <h2 id="stock-dividend-heading">{stock.security} dividends</h2>
     <p className="stock-dividend-note">Estimated gross dividends based on the shares held before each ex-date.</p>
     {stock.until && <p>Stock history through {calendar(stock.until)}</p>}
-    {data?.sync && <p className="stock-dividend-note">Yahoo Finance history through {calendar(data.sync.through_date)}</p>}
+    {data?.sync && <p className="stock-dividend-note">
+      Dividend history through {calendar(data.sync.through_date)}{data.source === 'nse' && ' · Synced from NSE'}
+    </p>}
     {error && <p className="error" role="alert">{error}</p>}
     {history.length ? <>
       <p className="stock-dividend-total"><strong>Estimated gross {currency(total)}</strong></p>

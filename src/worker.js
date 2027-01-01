@@ -1,7 +1,8 @@
 import { parseRecordVersion } from './record-version.js';
 import { mutualFundApi } from './mutual-fund-api.js';
 import { dividendHistory } from './stock-dividends.js';
-import { QuoteRateLimitError, requestStockDividends, requestStockQuote, requestNseClosingPrices } from './stock-quotes.js';
+import { QuoteRateLimitError, requestStockDividends, requestStockQuote, requestNseClosingPrices, requestNseDividends } from './stock-quotes.js';
+import stockCatalog from './stock-catalog.json' with { type: 'json' };
 import { searchNseDirectory } from './stock-directory.js';
 import { stockLedger, StockLedgerError, tradeTypes } from './stocks.js';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
@@ -61,6 +62,7 @@ async function stockDividendsApi(request, db, url) {
   if (request.method === 'POST' && request.headers.get('Origin') !== url.origin) return json({ error: 'Invalid request origin.' }, 403);
   const { results: trades } = await db.prepare('SELECT * FROM stock_trades WHERE security = ? ORDER BY trade_date, id').bind(security).all();
   if (!trades.length) return json({ error: 'No transactions were found for this stock.' }, 404);
+  let source;
   if (request.method === 'POST') {
     const from = trades[0].trade_date;
     const through = today();
@@ -69,8 +71,13 @@ async function stockDividendsApi(request, db, url) {
     try {
       events = await requestStockDividends(security, exchange, from, through);
     } catch (error) {
-      if (error instanceof QuoteRateLimitError) return json({ error: error.message }, 429);
-      throw error;
+      if (!(error instanceof QuoteRateLimitError)) throw error;
+      const listings = stockCatalog.filter(item => item.symbol === security);
+      const dualListing = listings.some(nse => nse.exchange === 'NSE' &&
+        listings.some(bse => bse.exchange === 'BSE' && bse.name === nse.name));
+      events = exchange === 'NSE' || dualListing ? await requestNseDividends(security, from, through) : null;
+      if (events === null) return json({ error: 'Yahoo Finance rate limited the sync and NSE dividend history was unavailable. Saved history is still available.' }, 429);
+      source = 'nse';
     }
     if (events === null) return json({ error: 'Yahoo Finance did not return dividend history. Saved history is still available.' }, 502);
     await db.prepare(`INSERT INTO stock_dividend_events (security, ex_date, amount_micros)
@@ -85,7 +92,7 @@ async function stockDividendsApi(request, db, url) {
     db.prepare('SELECT from_date, through_date FROM stock_dividend_sync WHERE security = ?').bind(security).all(),
   ]);
   const history = dividendHistory(trades, events);
-  return json({ history, sync: sync ?? null });
+  return json({ history, sync: sync ?? null, ...(source && { source }) });
 }
 
 async function saveStockQuote(db, saved) {

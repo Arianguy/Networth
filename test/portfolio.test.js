@@ -376,6 +376,32 @@ test('dividend sync stores ex-dates once and estimates entitlement across buys a
     upstream.mock.mockImplementation(async () => new Response(null, { status: 429 }));
     assert.equal((await send(path, 'POST')).status, 429);
     assert.equal((await (await send(path)).json()).history.length, 3);
+
+    upstream.mock.mockImplementation(async url => {
+      if (url.hostname === 'query1.finance.yahoo.com') return new Response(null, { status: 429 });
+      assert.equal(url.hostname, 'www.nseindia.com');
+      assert.equal(url.searchParams.get('symbol'), 'EXAMPLE');
+      assert.equal(url.searchParams.get('from_date'), '01-01-2024');
+      return Response.json([
+        { symbol: 'EXAMPLE', exDate: '01-Apr-2024', subject: 'Interim Dividend - Rs 1.25/- Per Share' },
+        { symbol: 'EXAMPLE', exDate: '15-Jun-2024', subject: 'Dividend - Rs 2.50 Per Share' },
+        { symbol: 'EXAMPLE', exDate: '15-Jun-2024', subject: 'Dividend - Rs 2.50 Per Share' },
+      ]);
+    });
+    const fallback = await send(path, 'POST');
+    assert.equal(fallback.status, 200);
+    const synced = await fallback.json();
+    assert.equal(synced.source, 'nse');
+    assert.deepEqual(synced.history.find(row => row.ex_date === '2024-06-15'), {
+      ex_date: '2024-06-15', amount_micros: 2_500_000, shares: 8, gross: 2_000,
+    });
+    assert.equal(synced.history.length, 4);
+
+    upstream.mock.mockImplementation(async url => url.hostname === 'query1.finance.yahoo.com'
+      ? new Response(null, { status: 429 })
+      : Response.json([{ symbol: 'EXAMPLE', exDate: '15-Jun-2024', subject: 'Dividend - 25%' }]));
+    assert.equal((await send(path, 'POST')).status, 429);
+    assert.deepEqual((await (await send(path)).json()).history, synced.history);
   } finally {
     sqlite.close();
   }
